@@ -2,7 +2,7 @@
 //
 // 范围（只备份"读出来的东西"）：
 //   · 设置 / 书架偏好 / 书架布局 / 朗读设置 / 在线朗读配置 / AI 配置
-//   · 生词本
+//   · 生词本 / 阅读排版偏好（`prefs/`）
 //   · progress/、bookmarks/、stats/、aiCache/（摘要与问答索引）
 //
 // 不包含：
@@ -43,10 +43,12 @@ class ReadingDataBackupService {
     'online_tts.json',
     'ai_providers.json',
     'vocab.json',
+    'perf_prefs.json',
   };
 
   /// 目录白名单（递归，仅当前层文件，不含备份兄弟文件）。
   static const Set<String> dataDirs = <String>{
+    'prefs',
     'progress',
     'bookmarks',
     'stats',

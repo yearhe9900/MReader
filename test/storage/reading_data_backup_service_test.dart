@@ -40,6 +40,9 @@ void main() {
     File('${root.path}/settings.json').writeAsStringSync('{"themeMode":"dark"}');
     Directory('${root.path}/progress').createSync(recursive: true);
     File('${root.path}/progress/b1.json').writeAsStringSync('{"p":1}');
+    Directory('${root.path}/prefs').createSync(recursive: true);
+    File('${root.path}/prefs/reading_prefs.json')
+        .writeAsStringSync('{"fontSize":18}');
     // 以下均不得进入备份。
     Directory('${root.path}/library').createSync(recursive: true);
     File('${root.path}/library/b1.epub').writeAsBytesSync(<int>[1, 2, 3]);
@@ -53,6 +56,7 @@ void main() {
     expect(names, contains('backup_manifest.json'));
     expect(names, contains('settings.json'));
     expect(names, contains('progress/b1.json'));
+    expect(names, contains('prefs/reading_prefs.json'));
     expect(names.any((String n) => n.startsWith('library/')), isFalse);
     expect(names, isNot(contains('credentials.json')));
     expect(names.any((String n) => n.startsWith('kernel_cache/')), isFalse);
