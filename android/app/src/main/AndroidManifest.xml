@@ -14,10 +14,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
+    <!-- DATA-02：凭据必须不进系统云备份（Android 默认 allowBackup=true 会把
+         应用私有目录整体备份到 Google Drive；flutter_secure_storage 的
+         Keystore 密文跨设备恢复会直接解不开）。需要备份时走应用内显式导出。 -->
     <application
         android:label="阅读M"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"

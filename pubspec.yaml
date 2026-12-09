@@ -1,5 +1,5 @@
 name: mreader
-description: "阅读M（MReader）：纯 Flutter 自绘 + 纯 Dart 解析 EPUB，纵向滚动阅读。"
+description: "阅读M（MReader）：纯 Flutter 自绘 + Rust 解析内核，纵向滚动阅读。"
 publish_to: 'none'
 version: 0.0.1+1
 
@@ -40,6 +40,13 @@ dependencies:
   # Flutter 官方插件，五平台覆盖（Android/iOS/Windows/macOS/Linux）。
   # 仅在 lib/platform/app_paths.dart 的实现里使用；lib/ 业务代码只依赖 AppPaths 抽象。
   path_provider: ^2.1.5
+  # 凭据安全存储（DATA-02）：Android Keystore / iOS·macOS Keychain /
+  # Windows DPAPI / Linux libsecret。**精确锁定 10.3.4（不带 ^）**：
+  # 11.x 的 Windows 端要求 win32 ^6，与当前 file_picker 8.x（win32 ^5）冲突；
+  # 10.3.4 是同时满足五端与现有依赖树的最高可用版本。要求 Flutter ≥3.19 / Dart ≥3.3。
+  # 唯一直接引用点 = `lib/platform/flutter_secure_store.dart`；业务层仍只依赖
+  # `SecureStore` 抽象（`lib/platform/secure_store.dart`）。
+  flutter_secure_storage: 10.3.4
   # 玻璃态视觉（UI-01 基础设施 / UI-04 内容层不透明红线 / §11）。
   # **精确锁定 1.7.0（不带 ^）**：负责人明确决定采用 1.7.0。
   # 注：PRD §11.4 的已知限制原针对 1.6.2 实测；升级后若有行为差异需重新验证。

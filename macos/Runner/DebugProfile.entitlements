@@ -8,5 +8,11 @@
 	<true/>
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!-- AI / 在线朗读 / 出站 HTTP -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- file_picker：用户选中的本地文件读取权限 -->
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
 </dict>
 </plist>

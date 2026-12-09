@@ -361,7 +361,10 @@ class _HomeShellState extends State<HomeShell> {
           // 二级页看不到一级项的副标题 ⇒ 当前生效的规则挂在触发器这行。
           subtitle: shelfSortLabel(prefs.sortField),
           children: <MiMenuItem>[
-            for (final ShelfSortField field in ShelfSortField.values)
+            // 「手动排序」当前没有重排入口（拖拽已下线），先不提供该选项；
+            // 枚举与旧数据读取保留，等重排 UI 落地后再恢复。
+            for (final ShelfSortField field in ShelfSortField.values
+                .where((ShelfSortField f) => f != ShelfSortField.manual))
               MiMenuItem(
                 label: shelfSortLabel(field),
                 selected: prefs.sortField == field,

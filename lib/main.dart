@@ -4,7 +4,7 @@
 // 目标平台：Android / iOS / Windows / macOS / Linux（平台能力差异按 PRD §15.3 降级表处理）。
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -26,6 +26,7 @@ import 'platform/path_provider_app_paths.dart';
 import 'platform/pdf_engine.dart';
 import 'platform/pdfrx_pdf_engine.dart';
 import 'platform/secure_store.dart';
+import 'platform/secure_store_factory.dart';
 import 'platform/secure_store_io.dart';
 import 'reader/bookmark_store.dart';
 import 'reader/progress_store.dart';
@@ -90,10 +91,18 @@ Future<void> main() async {
   // 连带重写布局数据；也因为不动 `BookRecord` 的序列化，**没有旧索引兼容问题**
   // （见 `ShelfLayoutStore` 头注的拍板记录）。
   final ShelfLayoutStore shelfLayout = ShelfLayoutStore(dataDir);
-  // AI 底座（`AI-01`/`AI-08`/`AI-09`）——SecureStore（`DATA-02` 明文降级实现，
-  // 后续接系统密钥库）→ 密钥门面 → 配置存储；AiClient 是全 AI 功能共用的
-  // 流式 / 取消 / 并发闸出口。三者均为进程内唯一实例。
-  final SecureStore secureStore = FileSecureStore(directory: dataDir);
+  // AI 底座（`AI-01`/`AI-08`/`AI-09`）——SecureStore（`DATA-02`：优先系统安全
+  // 存储，平台能力不可用时回落明文文件并让 UI 明确标注）→ 密钥门面 → 配置存储；
+  // AiClient 是全 AI 功能共用的流式 / 取消 / 并发闸出口。三者均为进程内唯一实例。
+  SecureStore secureStore = await openSecureStore(dataDir: dataDir);
+  try {
+    await migrateLegacyCredentials(dataDir: dataDir, target: secureStore);
+  } catch (error) {
+    // 迁移失败：保留旧明文文件（没有删除），本次运行回落到文件实现，保证用户
+    // 已保存的配置仍可读；下次启动会再次尝试迁移。
+    debugPrint('[MReader] 凭据迁移失败，本次回落到明文存储：$error');
+    secureStore = FileSecureStore(directory: dataDir);
+  }
   final ProviderStore aiStore = ProviderStore(dataDir, AiKeyVault(secureStore));
   final AiClient aiClient = AiClient();
   // 生词本（`AI-03` ②③）——进程内唯一实例，笔记页 / 生词本页 / 阅读页释义面板
@@ -113,7 +122,8 @@ Future<void> main() async {
   final TtsSettingsStore ttsSettings = TtsSettingsStore(dataDir);
   // 在线 TTS 配置（`TTS-07`）——URL 模板 / OpenAI 兼容 + 音频缓存
   // （`<dataDir>/tts_audio`）；注入书架 → 阅读页，配置页在朗读设置面板内。
-  final OnlineTtsStore onlineTts = OnlineTtsStore(dataDir);
+  final OnlineTtsStore onlineTts =
+      OnlineTtsStore(dataDir, vault: aiStore.vault);
   await Future.wait(<Future<void>>[
     _warmUpGlassShaders(),
     settings.load(),

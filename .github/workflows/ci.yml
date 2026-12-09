@@ -1,0 +1,66 @@
+# 最小发布门禁（P0）。
+#
+# 依赖内核的 Flutter 测试要求先构建 `rust/target/release/librust_lib_mreader.*`，
+# 否则 FRB 加载不到动态库（本地会挂 30s 并连锁失败）。因此 test job 先
+# `cargo build --release` 再跑测试。
+#
+# 首版只跑「非 UI / 非 golden」的稳定分组；`test/ui` 与 `test/reader` 的
+# 全量回归在负责人真机 / 桌面上执行，后续再扩到 CI。
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze lib test --no-fatal-infos --no-fatal-warnings
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux native deps (libsecret for flutter_secure_storage)
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.88'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build Rust kernel (release dylib for FRB loader)
+        run: cargo build --release --manifest-path rust/Cargo.toml
+      - name: Flutter tests (core)
+        run: >-
+          flutter test --timeout 30s
+          test/ai
+          test/storage
+          test/typography
+          test/task
+          test/platform
+          test/library
+          test/meta
+          test/format
+          test/epub
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.88'
+      - run: cargo test --workspace --manifest-path rust/Cargo.toml

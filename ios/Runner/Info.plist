@@ -54,6 +54,15 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- AI / 在线朗读：允许用户配置局域网内的自建服务（本机 / 局域网 HTTP）。
+	     其余公网地址仍由 ATS 强制 HTTPS。 -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>连接你在局域网内自行搭建的 AI 或朗读服务。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

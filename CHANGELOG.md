@@ -4,6 +4,20 @@
 > **不记**：预研调研、选型与拍板、代码实现细节（内部类 / 接口 / 依赖迁移 / 未接线的脚手架与内核）、文档与排期，以及根因链、源码行号、测试与性能数字（这些在 git 历史与 `.workbuddy/memory/`）。
 > 日期小节 = 提交日期、按日期倒序；行末 `` `hash` `` 为对应提交，便于追溯。
 
+## 2026-12-09
+
+### 修复
+
+- macOS 导入文件 / AI / 在线朗读不可用：补 `network.client` 与 `files.user-selected.read-only` 沙盒权限（此前文件选择器返回 `null`、出站网络被系统拒绝）
+- AI 与在线朗读密钥改为系统安全存储（Android Keystore / iOS·macOS Keychain / Windows 系统凭据库 / Linux libsecret）；旧版明文 `credentials.json` 启动时自动迁移并清理 `.bak` / `.corrupt` / `.tmp`；Android 关闭系统自动备份，平台不支持安全存储时设置页明确标注「明文存储」
+- CBR 能力说明与错误文案统一：可识别但暂不支持解析，导入时引导转换为 CBZ
+- 移除没有重排入口的「手动排序」菜单项，避免选择后无法调整顺序
+- 书架空态与格式错误提示补齐 MOBI / AZW3，空态不再只写 EPUB / TXT
+
+### 变更
+
+- 新增平台能力矩阵 `docs/platform-capabilities.md`；README 的格式支持、章节滑条、手动排序与密钥存储说明同步为实际行为
+
 ## 2026-11-26
 
 ### 修复

@@ -121,7 +121,7 @@ void main() {
 
     // 受控组件：把新值喂回再按 ←（同 switch 测试口径）。
     await tester.pumpWidget(
-      harness(value: reported.last!, onChanged: reported.add, focusNode: node),
+      harness(value: reported.last, onChanged: reported.add, focusNode: node),
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     expect(reported.length, 2);

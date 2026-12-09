@@ -1236,7 +1236,7 @@ class ShelfPageState extends State<ShelfPage>
             ),
             const SizedBox(height: 8),
             Text(
-              '导入 EPUB / TXT 文件开始阅读',
+              '导入 EPUB / TXT / MOBI / AZW3 / PDF / CBZ 开始阅读',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

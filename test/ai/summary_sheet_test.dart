@@ -115,6 +115,7 @@ void main() {
   });
 
   tearDown(() async {
+    await client.close();
     final HttpServer? server = active;
     active = null;
     if (server != null) {
@@ -331,6 +332,12 @@ void main() {
   });
 
   testWidgets('`AI-08` ②：500 回显中文原因 + 「重试」再发起成功', (tester) async {
+    // 抽屉 + 错误弹框 + 重试行在 600dp 高度下会落到屏幕外（真实手机可用高度
+    // 通常更高）；本用例只验证业务流，给足视口避免“点空”。
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     int calls = 0;
     final (String, HttpServer)? served = await tester.runAsync(
       () => _serve((HttpRequest r) async {
@@ -358,10 +365,10 @@ void main() {
     expect(find.text('服务端错误（500）'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
 
-    // 先关错误弹框（遮罩挡钮），再点重试；定帧推进零转场的关框。
+    // 先关错误弹框（遮罩挡钮），等抽屉弹簧动画落位后再点重试。
     await tester.tap(find.text('知道了'));
     await tester.pump();
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     await tester.tap(find.text('重试'));
     await settleUntil(
       tester,

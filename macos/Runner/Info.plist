@@ -28,5 +28,13 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- AI / 在线朗读：允许局域网自建服务（本机 / 局域网 HTTP）。 -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>连接你在局域网内自行搭建的 AI 或朗读服务。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

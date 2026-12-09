@@ -116,6 +116,7 @@ void main() {
   });
 
   tearDown(() async {
+    await client.close();
     final HttpServer? server = active;
     active = null;
     if (server != null) {

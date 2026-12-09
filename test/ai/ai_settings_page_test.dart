@@ -9,6 +9,7 @@ import 'package:mreader/ai/provider_store.dart';
 import 'package:mreader/ai/secure_key_store.dart';
 import 'package:mreader/platform/secure_store_io.dart';
 import 'package:mreader/ui/ai_settings_page.dart';
+import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart' show MiSwitch;
 
 import '../test_config.dart';
 
@@ -26,7 +27,8 @@ void main() {
     client = AiClient();
   });
 
-  tearDown(() {
+  tearDown(() async {
+    await client.close();
     if (dir.existsSync()) {
       dir.deleteSync(recursive: true);
     }
@@ -62,7 +64,7 @@ void main() {
     expect(find.text('仅发送选中的文本，不携带章节或整书内容'), findsOneWidget);
     expect(store.prefs.aiEnabled, isTrue);
     expect(store.prefs.selectionOnly, isTrue);
-    expect(find.byType(Switch), findsNWidgets(2));
+    expect(find.byType(MiSwitch), findsNWidgets(2));
   });
 
   testWidgets('点开关行切换全局开关（写入 store）', (tester) async {

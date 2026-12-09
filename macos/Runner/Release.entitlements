@@ -4,5 +4,12 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<!-- AI / 在线朗读 / 任何出站 HTTP 请求（无此权限 macOS 沙盒直接拒绝网络） -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- file_picker：用户通过系统面板选中的本地电子书 / 封面图读取权限
+	     （file_picker 8.2+ 在 macOS 上缺少此权限时选择器返回 null） -->
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
 </dict>
 </plist>

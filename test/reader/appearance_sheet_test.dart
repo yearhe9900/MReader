@@ -221,10 +221,10 @@ void main() {
       final DecoratedBox strip = tester.widget<DecoratedBox>(
           find.byKey(const Key('reader-progress-indicator')));
       expect(
-        (strip.decoration! as BoxDecoration).color,
+        (strip.decoration as BoxDecoration).color,
         const Color(0xFFF2E7D3),
         reason: '读数条底色应与页面底色同源（一体化），实际：'
-            '${(strip.decoration! as BoxDecoration).color}',
+            '${(strip.decoration as BoxDecoration).color}',
       );
 
       // 文字色与正文同源：底色换到纯黑时靠它保对比度（不黑底黑字）。
@@ -232,7 +232,7 @@ void main() {
       await tester.pump();
       final DecoratedBox blackStrip = tester.widget<DecoratedBox>(
           find.byKey(const Key('reader-progress-indicator')));
-      expect((blackStrip.decoration! as BoxDecoration).color,
+      expect((blackStrip.decoration as BoxDecoration).color,
           const Color(0xFF000000));
       final Text readout =
           tester.widget<Text>(find.byKey(const Key('reader-progress-text')));

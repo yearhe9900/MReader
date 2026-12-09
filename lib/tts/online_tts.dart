@@ -375,13 +375,16 @@ class OnlineTtsConfig {
 /// 挂靠，落盘文件里搜不到密钥。
 class OnlineTtsStore {
   /// 创建存储（`dataDir` 通常来自 `AppPaths.dataDir()`）。
-  OnlineTtsStore(Directory dataDir)
+  ///
+  /// [vault] 由组合根注入（与 AI 配置共用同一安全存储）；缺省仅用于测试 /
+  /// 未接线场景，会回落明文 `FileSecureStore`（`isSecure == false`，UI 会标注）。
+  OnlineTtsStore(Directory dataDir, {AiKeyVault? vault})
       : _store = JsonStore(
           AtomicFile(
             '${dataDir.path}${Platform.pathSeparator}online_tts.json',
           ),
         ),
-        _vault = AiKeyVault(FileSecureStore(directory: dataDir)),
+        _vault = vault ?? AiKeyVault(FileSecureStore(directory: dataDir)),
         cache = TtsAudioCache(
           Directory('${dataDir.path}${Platform.pathSeparator}tts_audio'),
         );

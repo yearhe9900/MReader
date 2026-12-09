@@ -389,10 +389,13 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
 
   /// 「API Key」组（OpenAI 模式；不回显，`DATA-02`）。
   Widget _buildKeyGroup() {
+    final bool secure = widget.store.keyIsSecure;
     return SettingsGroupCard(
       header: 'API Key',
       footer: _hasStoredKey
-          ? '已保存密钥；输入框留空则保持不变。密钥不进备份、不进日志。'
+          ? (secure
+              ? '已保存密钥；输入框留空则保持不变。密钥写入系统安全存储，不进日志。'
+              : '已保存密钥；输入框留空则保持不变。当前为明文存储，请勿在共享设备上使用。')
           : widget.store.keySecurityNotice,
       children: <Widget>[
         _field(

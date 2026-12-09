@@ -38,6 +38,16 @@ void main() {
 
   test('真机后端：多轮 open / 上屏 / close 走通，init 只有一次', () async {
     final MobileSystemAudioBackend backend = MobileSystemAudioBackend();
+    if (!mobile) {
+      // 桌面没有 audio_service 平台通道：init 失败被后端捕获并落 `_failed`
+      // 终态，open 返回 false（仅前台朗读），不得抛异常。
+      expect(await backend.open(), isFalse);
+      backend.publishNowPlaying(id: 'b1', title: '书名', subtitle: '第1章');
+      backend.publishPlaying(true);
+      await backend.close();
+      expect(backend.events, isA<Stream<SystemAudioEvent>>());
+      return;
+    }
     expect(await backend.open(), isTrue);
     expect(await backend.open(), isTrue); // 二次不 init（assert 守卫）
     backend.publishNowPlaying(id: 'b1', title: '书名', subtitle: '第1章');

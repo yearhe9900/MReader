@@ -253,6 +253,22 @@ class _AiProviderEditPageState extends State<AiProviderEditPage> {
   /// 是否已有存储的密钥（决定「留空保持」提示与删除联动）。
   bool _hasStoredKey = false;
 
+  /// API Key 输入框脚注：必须与真实存储能力一致。
+  ///
+  /// 旧实现无条件写「系统安全存储」，在 Linux / 未接入安全存储的平台与安全组
+  /// 的「明文告知」互相矛盾。这里统一读 `vault.isSecure`。
+  String _keyStorageFooter() {
+    final bool secure = widget.store.vault.isSecure;
+    if (_hasStoredKey) {
+      return secure
+          ? '已保存密钥；输入框留空则保持不变。密钥写入系统安全存储，不进日志。'
+          : '已保存密钥；输入框留空则保持不变。当前为明文存储，请勿在共享设备上使用。';
+    }
+    return secure
+        ? '密钥写入系统安全存储，不进日志。'
+        : '当前平台未接入系统安全存储：密钥将明文保存在应用私有目录，请勿在共享设备上使用。';
+  }
+
   bool _testing = false;
   String? _testError;
   bool _testRetryable = false;
@@ -533,9 +549,7 @@ class _AiProviderEditPageState extends State<AiProviderEditPage> {
                     ),
                     SettingsGroupCard(
                       header: 'API Key',
-                      footer: _hasStoredKey
-                          ? '已保存密钥；输入框留空则保持不变。密钥不进备份、不进日志。'
-                          : '密钥保存在系统安全存储，不进备份、不进日志（`DATA-02`）。',
+                      footer: _keyStorageFooter(),
                       children: <Widget>[
                         _field(
                           'API Key',

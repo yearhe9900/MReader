@@ -61,7 +61,7 @@ const Map<FormatErrorCode, String> kFormatErrorMessages =
   FormatErrorCode.encryptedEpub: '这是一本加密的 EPUB，暂不支持打开。',
   FormatErrorCode.encryptedMobi: '这是一本加密的 AZW3/MOBI，暂不支持打开。',
   FormatErrorCode.encryptedPdf: '这是一本加密的 PDF，暂不支持打开。',
-  FormatErrorCode.unsupportedFormat: '暂不支持这种格式（当前支持 EPUB、TXT、CBZ 与 PDF）。',
+  FormatErrorCode.unsupportedFormat: '暂不支持这种格式（当前支持 EPUB、TXT、MOBI/AZW3、CBZ 与 PDF；CBR 需转换为 CBZ）。',
   FormatErrorCode.corruptFile: '文件已损坏或不是有效的电子书文件。',
   FormatErrorCode.emptyFile: '文件是空的。',
   FormatErrorCode.txtNoContent: '这个 TXT 里没有找到可阅读的文本。',

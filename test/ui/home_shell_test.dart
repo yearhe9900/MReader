@@ -316,12 +316,15 @@ void main() {
       await tester.tap(find.text('排序'));
       // 退出层（一级）约 300ms 才从树上移除，等 480ms 才算切干净。
       await settle(tester, rounds: 60);
-      // 级联子菜单 = 返回上级的同名行 + 全部规则。
+      // 级联子菜单 = 返回上级的同名行 + 全部**当前可用**规则。
       expect(find.text('排序'), findsOneWidget, reason: '首行是返回上级的同名行');
-      for (final ShelfSortField field in ShelfSortField.values) {
+      for (final ShelfSortField field in ShelfSortField.values
+          .where((ShelfSortField f) => f != ShelfSortField.manual)) {
         expect(find.text(shelfSortLabel(field)), findsWidgets,
             reason: '规则「${shelfSortLabel(field)}」必须在子菜单里可点');
       }
+      expect(find.text('手动排序'), findsNothing,
+          reason: '拖拽重排已下线，没有调整入口时不暴露「手动排序」');
 
       // `.last`：返回上级那行会照抄父项副标题（= 当前规则名），同名文本会
       // 同时命中「副标题」与「规则行」，规则行在树里靠后。

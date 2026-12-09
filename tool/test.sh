@@ -33,15 +33,26 @@ args=(--timeout 30s)
 
 case "$group" in
   parse)  targets=(test/epub test/format) ;;
-  data)   targets=(test/library test/meta test/storage test/task test/highperf_registry_test.dart) ;;
+  data)   targets=(test/library test/meta test/storage test/task test/platform test/highperf_registry_test.dart) ;;
   reader) targets=(test/reader test/typography test/perf test/search) ;;
   ui)     targets=(test/ui test/widget_test.dart) ;;
-  fast)   targets=(test/epub test/format test/library test/meta test/storage test/task test/highperf_registry_test.dart) ;;
+  fast)   targets=(test/epub test/format test/library test/meta test/storage test/task test/platform test/highperf_registry_test.dart) ;;
   all)    targets=() ;;
   *)
     echo "usage: bash tool/test.sh [parse|data|reader|ui|fast|all]" >&2
     exit 2
     ;;
 esac
+
+# 依赖 Rust 内核的 Flutter 测试需要 release 动态库（FRB 的 ioDirectory =
+# rust/target/release/）。先构建一次；缓存命中时约 1 秒。无 cargo 的环境允许
+# 用 MREADER_SKIP_RUST_BUILD=1 跳过，此时内核用例会失败/超时（不是静默跳过）。
+if [ "${MREADER_SKIP_RUST_BUILD:-0}" != "1" ]; then
+  if command -v cargo >/dev/null 2>&1; then
+    cargo build --release --manifest-path rust/Cargo.toml
+  else
+    echo "[test] 未找到 cargo：跳过 Rust release 构建，依赖内核的用例将失败。" >&2
+  fi
+fi
 
 exec flutter test "${args[@]}" ${targets[@]+"${targets[@]}"}

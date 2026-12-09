@@ -8,4 +8,9 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Cargokit 是随 rust_builder 引入的构建工具，不是本应用源码；
+    # 它的 build_tool 依赖（toml / github / ed25519 等）不在根 pubspec，
+    # 纳入 analyze 会产生大量与产品无关的 error，污染质量门禁。
+    - rust_builder/cargokit/**
+    - rust_builder/**/build/**
 include: package:flutter_lints/flutter.yaml

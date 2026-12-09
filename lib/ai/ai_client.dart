@@ -104,14 +104,31 @@ class AiCall {
 /// OpenAI 兼容 chat 客户端（进程内共享，显式注入）。
 class AiClient {
   AiClient({HttpClient? httpClient, int maxConcurrent = 2})
-      : _http = httpClient ?? HttpClient(),
+      : _http = _configure(httpClient ?? HttpClient()),
         _maxConcurrent = maxConcurrent.clamp(1, 2);
+
+  /// 关闭空闲连接复用：AI 请求本身是长连接流式调用，并发上限只有 2，复用收益
+  /// 很小；而 keep-alive 会在 `HttpClient` 内部挂 15 秒空闲计时器，widget 测试
+  /// 的 FakeAsync 会把它判成「测试结束仍有 Timer pending」。置 0 让连接在归还
+  /// 连接池时立即关闭，行为可预测。
+  static HttpClient _configure(HttpClient client) {
+    client.idleTimeout = Duration.zero;
+    return client;
+  }
 
   final HttpClient _http;
   final int _maxConcurrent;
 
   int _active = 0;
   final List<Completer<void>> _waiters = <Completer<void>>[];
+
+  /// 释放底层连接池（测试 `tearDown` / 应用退出时调用）。
+  ///
+  /// 不调用时 `HttpClient` 会保留 keep-alive 连接及其 15 秒空闲计时器；在
+  /// `testWidgets` 的 FakeAsync 区会报 "A Timer is still pending"。
+  Future<void> close() async {
+    _http.close(force: true);
+  }
 
   /// 流式对话。返回句柄即可增量消费 + 随时 cancel。
   AiCall chatStream({
@@ -134,7 +151,9 @@ class AiClient {
             return;
           }
           final HttpClientRequest request =
-              await _openRequest(config, apiKey, stream: true);
+              await _openRequest(config, apiKey, stream: true).timeout(
+            Duration(seconds: config.timeoutSeconds),
+          );
           if (cancelled) {
             request.abort();
             return;
@@ -257,6 +276,9 @@ class AiClient {
     String apiKey, {
     required bool stream,
   }) async {
+    // ⚠️ 必须在 postUrl 之前设置：postUrl 本身就可能开始建连，设置晚了首包
+    // 连接不受 connectionTimeout 约束。
+    _http.connectionTimeout = Duration(seconds: config.timeoutSeconds);
     final HttpClientRequest request = await _http.postUrl(config.chatCompletionsUri);
     request.headers.contentType =
         ContentType('application', 'json', charset: 'utf-8');
@@ -264,7 +286,6 @@ class AiClient {
     // 自定义头在标准头之后逐项覆盖（允许用户自定义，如组织 ID）。
     config.customHeaders.forEach(request.headers.set);
     request.headers.set('Accept', stream ? 'text/event-stream' : 'application/json');
-    _http.connectionTimeout = Duration(seconds: config.timeoutSeconds);
     return request;
   }
 

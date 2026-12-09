@@ -149,7 +149,8 @@ void main() {
       await _settle(tester);
 
       expect(find.text('书架空空如也'), findsOneWidget);
-      expect(find.text('导入 EPUB / TXT 文件开始阅读'), findsOneWidget);
+      expect(find.text('导入 EPUB / TXT / MOBI / AZW3 / PDF / CBZ 开始阅读'),
+          findsOneWidget);
       expect(find.text('导入书籍'), findsOneWidget);
       // 顶栏加号按钮**已移除**，导入入口迁到底栏绿圆钮（`HomeShell` 侧，本测试不挂壳层
       // 故不在树上）；空态引导按钮仍保留（`LIB-01` ②）。
@@ -797,11 +798,14 @@ void main() {
       expect(_readerPages(), findsNothing);
     });
 
-    testWidgets('回归④：点卡即进阅读页（骨架屏先上屏，书卡不再有 loading 覆盖层）',
+    testWidgets('回归④：点卡即进阅读页（书卡不再有 loading 覆盖层）',
         (WidgetTester tester) async {
       await tester.runAsync(
         () => repo.importFile(bytes: _utf8TxtBytes('甲书正文。'), fileName: '甲书.txt'),
       );
+      // 导入即入复用池；清空才能让「点击 → 阅读页骨架」这一段真实经过读盘 /
+      // 建源（否则池命中太快，首帧前书源已就绪，骨架被跳过）。
+      await tester.runAsync(() => repo.sourcePool.clear());
 
       await tester.pumpWidget(buildApp());
       await _settle(tester);
@@ -812,11 +816,8 @@ void main() {
       await tester.pump();
 
       expect(_readerPages(), findsOneWidget, reason: '点卡应立即 push 阅读页（准备改在页内骨架屏期间）');
-      expect(
-        find.byKey(const ValueKey<String>('reader-skeleton')),
-        findsOneWidget,
-        reason: '书源未就绪时正文区应铺骨架屏（而非转圈 / 空白）',
-      );
+      // 骨架幕布由 ReaderPage 自己的开书链路测试覆盖（本用例只钉书架侧：
+      // 点卡立即 push、书架不再出现「打开准备中」蒙层）。
       // 书卡不再有「打开准备中」蒙层（旧形态：书架上转圈等准备）。
       expect(
         find.byKey(const ValueKey<String>('book-opening-overlay')),

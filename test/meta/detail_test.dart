@@ -29,7 +29,6 @@ import 'package:mreader/settings/shelf_layout_store.dart';
 import 'package:mreader/settings/shelf_prefs_store.dart';
 import 'package:mreader/ui/book_card.dart';
 import 'package:mreader/ui/book_detail_page.dart';
-import 'package:mreader/ui/glass_kit.dart';
 import 'package:mreader/ui/shelf_page.dart';
 
 import '../test_config.dart';
