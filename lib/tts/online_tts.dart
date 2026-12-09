@@ -420,6 +420,8 @@ class OnlineTtsStore {
     _value = OnlineTtsConfig.fromJson(json);
     _loaded = true;
     _notify();
+    // 旧版本没有上限：启动后后台清一次，避免升级用户带着超大缓存继续增长。
+    unawaited(cache.prune());
   }
 
   /// 保存配置（等值短路 → 不落盘）。

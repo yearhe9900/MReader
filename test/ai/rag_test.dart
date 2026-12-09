@@ -202,6 +202,47 @@ void main() {
       );
     });
 
+    test('内存缓存有界：按条目 LRU 淘汰，淘汰后重新构建', () async {
+      final RagIndexStore store =
+          RagIndexStore.configured(maxEntries: 2, maxBytes: 1 << 30);
+      final Map<String, int> calls = <String, int>{'b1': 0, 'b2': 0, 'b3': 0};
+      Future<RagIndex> load(String id) => store.ensure(
+            bookId: id,
+            titles: kTitles,
+            loadText: (int i) async {
+              calls[id] = calls[id]! + 1;
+              return kTexts[i];
+            },
+          );
+
+      await load('b1');
+      await load('b2');
+      expect(store.memoryEntries, 2);
+      await load('b3'); // b1 应被淘汰
+      expect(store.memoryEntries, 2);
+      expect(store.memoryBytes, greaterThan(0));
+      await load('b1'); // 淘汰后重建，loadText 再次取文
+      expect(calls['b1'], 4); // 两章 × 两次构建
+    });
+
+    test('内存缓存有界：字节上限生效', () async {
+      final RagIndexStore store =
+          RagIndexStore.configured(maxEntries: 10, maxBytes: 1);
+      await store.ensure(
+        bookId: 'b1',
+        titles: kTitles,
+        loadText: (int i) async => kTexts[i],
+      );
+      await store.ensure(
+        bookId: 'b2',
+        titles: kTitles,
+        loadText: (int i) async => kTexts[i],
+      );
+      expect(store.memoryEntries, 1,
+          reason: '超过字节上限时至少保留最近一本，其余淘汰');
+    });
+
+
     test('磁盘命中：重开零取文；removeBook 连带清内存与文件', () async {
       final Directory dir =
           Directory.systemTemp.createTempSync('mreader_rag_');

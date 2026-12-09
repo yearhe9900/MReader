@@ -12,6 +12,7 @@
 // 阈值 5（20MB 索引 >10s 或内存 >1.5×原文）基线：构建 / 落盘 / 读盘打点
 // `rag.index.build` / `rag.index.persist` / `rag.index.load`，内存估算
 // `rag.index.mem`（只观察不分支，`PerfLog` 契约）。
+import 'dart:collection';
 import 'dart:io';
 
 import '../diagnostics/perf_log.dart';
@@ -35,6 +36,13 @@ const int kRagSnippetChars = 600;
 
 /// 单次提问发送的片段总字数硬顶（`AI-06` ③：结构上保证不发全书）。
 const int kRagTotalChars = 3000;
+
+/// 进程内 RAG 索引缓存的上限（按书 LRU）。
+///
+/// 索引是「可再生产物」：磁盘分文件仍保留，内存淘汰后下次 `ensure` 从磁盘
+/// 重载。单本 20MB 书的索引可达数十 MB，不能用无界 `Map` 常驻。
+const int kRagMemoryMaxEntries = 3;
+const int kRagMemoryMaxBytes = 256 * 1024 * 1024;
 
 /// 跟书问答系统提示词（`AI-06` ②：无信息必答「书中未提及」，禁止编造）。
 const String kRagSystemPrompt =
@@ -319,14 +327,32 @@ class RagJob {
 /// **惰性按书加载**：无全局 `load()`，首次提问走 [ensure]（内存 → 磁盘 → 构建），
 /// 构建分章 yield 不卡死主 isolate。
 class RagIndexStore {
-  RagIndexStore([Directory? dir])
-      : _dir = dir,
+  RagIndexStore([Directory? dir]) : this.configured(dir: dir);
+
+  /// 可配置上限（测试用小值；生产用默认常量）。
+  RagIndexStore.configured({
+    Directory? dir,
+    this.maxEntries = kRagMemoryMaxEntries,
+    this.maxBytes = kRagMemoryMaxBytes,
+  })  : _dir = dir,
         _sep = Platform.pathSeparator;
 
   final Directory? _dir;
   final String _sep;
 
-  final Map<String, RagIndex> _mem = <String, RagIndex>{};
+  /// 内存缓存条目上限 / 字节上限。
+  final int maxEntries;
+  final int maxBytes;
+
+  /// 插入序 = LRU 序（尾 = 最近使用）。
+  final LinkedHashMap<String, RagIndex> _mem =
+      LinkedHashMap<String, RagIndex>();
+
+  int _memBytes = 0;
+
+  /// 当前内存驻留条目数 / 估算字节数（测试 / 体检用）。
+  int get memoryEntries => _mem.length;
+  int get memoryBytes => _memBytes;
 
   /// 在途构建去重（同一本书并发 ensure 只构建一次）。
   final Map<String, Future<RagIndex>> _pending = <String, Future<RagIndex>>{};
@@ -338,7 +364,7 @@ class RagIndexStore {
     required List<String> titles,
     required Future<String> Function(int) loadText,
   }) {
-    final RagIndex? cached = _mem[bookId];
+    final RagIndex? cached = _takeCached(bookId);
     if (cached != null) return Future<RagIndex>.value(cached);
     final Future<RagIndex>? pending = _pending[bookId];
     if (pending != null) return pending;
@@ -367,7 +393,7 @@ class RagIndexStore {
         final RagIndex? loaded = json == null ? null : RagIndex.fromJson(json);
         watch.done('bookId=$bookId hit=${loaded != null}');
         if (loaded != null) {
-          _mem[bookId] = loaded;
+          _remember(bookId, loaded);
           return loaded;
         }
       } catch (_) {
@@ -404,7 +430,7 @@ class RagIndexStore {
       'est=${index.approxBytes}B origChars=$origChars '
       'ratio=${(index.approxBytes / (origChars * 2)).toStringAsFixed(2)}',
     );
-    _mem[bookId] = index;
+    _remember(bookId, index);
     // ③ 落盘（失败静默：内存索引仍可用，下次再试）。
     if (store != null && titles.isNotEmpty) {
       final PerfWatch persist = PerfLog.watch('rag.index.persist');
@@ -418,9 +444,34 @@ class RagIndexStore {
     return index;
   }
 
+  /// 命中则提升为最近使用并返回；未命中返回 null。
+  RagIndex? _takeCached(String bookId) {
+    final RagIndex? value = _mem.remove(bookId);
+    if (value == null) return null;
+    _mem[bookId] = value; // 移到尾部
+    return value;
+  }
+
+  /// 写入内存缓存并按上限淘汰最久未用者。
+  void _remember(String bookId, RagIndex index) {
+    final RagIndex? old = _mem.remove(bookId);
+    if (old != null) _memBytes -= old.approxBytes;
+    _mem[bookId] = index;
+    _memBytes += index.approxBytes;
+    while (_mem.length > maxEntries ||
+        (_memBytes > maxBytes && _mem.length > 1)) {
+      final String victim = _mem.keys.first;
+      final RagIndex? evicted = _mem.remove(victim);
+      if (evicted == null) break;
+      _memBytes -= evicted.approxBytes;
+    }
+    if (_memBytes < 0) _memBytes = 0;
+  }
+
   /// 删除某书的索引（书架删书连带清理；内存 + 磁盘含备份/隔离文件）。
   Future<void> removeBook(String bookId) async {
-    _mem.remove(bookId);
+    final RagIndex? removed = _mem.remove(bookId);
+    if (removed != null) _memBytes -= removed.approxBytes;
     _pending.remove(bookId);
     final Directory? dir = _dir;
     if (dir == null) return;

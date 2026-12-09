@@ -20,6 +20,7 @@ import '../stats/aggregator.dart';
 import '../stats/reading_session.dart';
 import '../stats/stats_service.dart';
 import '../stats/streak.dart';
+import 'content_constraints.dart';
 import 'home_shell.dart' show kShellBottomInset;
 import 'mi_like_ui/mi_like_ui.dart'
     show
@@ -107,7 +108,8 @@ class _StatsPageState extends State<StatsPage> {
               Positioned.fill(
                 child: !service.isLoaded
                     ? const Center(child: CircularProgressIndicator())
-                    : ListView(
+                    : AppContentConstraints(
+                        child: ListView(
                         padding: const EdgeInsets.fromLTRB(
                           20,
                           MiTopBarMetrics.contentTopInset,
@@ -168,6 +170,7 @@ class _StatsPageState extends State<StatsPage> {
                             ],
                           ),
                         ],
+                      ),
                       ),
               ),
               Positioned(

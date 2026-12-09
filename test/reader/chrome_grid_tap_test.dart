@@ -78,7 +78,7 @@ void main() {
         find.byType(ReaderControlBar).evaluate().isNotEmpty;
 
     Rect contentRect(WidgetTester tester) => tester
-        .getRect(find.byKey(const ValueKey<String>('reader-content-area')));
+        .getRect(find.byKey(const Key('reader-chrome-toggle')));
 
     /// 裸手势：按下 → 单次小位移 → 抬起（**不能用** `tester.drag`，它会连带
     /// `pump`，见 `notes-pitfalls.md` §2.76）。

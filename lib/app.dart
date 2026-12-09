@@ -4,6 +4,7 @@
 // 这里保证主题三态接线正确、且 `MaterialApp` 下不出现黄色双下划线文本。
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'settings/settings_store.dart';
 import 'theme/app_theme.dart';
@@ -57,6 +58,11 @@ class _MReaderAppState extends State<MReaderApp> {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: _themeMode,
+      // 应用文案全中文：固定 zh-CN，让 Material 的复制 / 粘贴菜单、语义标签
+      // 也走中文（否则 Flutter 默认回退英文）。
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const <Locale>[Locale('zh', 'CN')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       // 玻璃态组件库自身不提供 Material 祖先，缺省时其下的文本会渲染成黄色
       // 双下划线（PRD §11.4 已知限制）；这里统一补一层透明 Material。
       // `GlassScopeProvider`（档位生效接线）包在 Material 之下、路由树之上：

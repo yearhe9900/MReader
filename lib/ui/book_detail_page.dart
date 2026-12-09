@@ -27,12 +27,13 @@ import 'package:flutter/material.dart';
 
 import '../format/book_registry.dart';
 import '../format/book_source.dart';
+import '../library/book_deletion_service.dart';
 import '../library/book_record.dart';
 import '../library/library_repository.dart';
 import '../meta/cover_store.dart';
 import '../meta/meta_editor.dart';
-import '../reader/progress_store.dart';
 import '../settings/shelf_layout_store.dart';
+import 'content_constraints.dart';
 import 'cover_picker.dart';
 import 'default_book_cover.dart';
 import 'glass_kit.dart';
@@ -59,7 +60,7 @@ class BookDetailPage extends StatefulWidget {
     required this.record,
     required this.repository,
     required this.coverStore,
-    required this.progressStore,
+    required this.deletionService,
     required this.shelfLayout,
     required this.onOpenBook,
   });
@@ -73,8 +74,8 @@ class BookDetailPage extends StatefulWidget {
   /// 封面存储（缩略图 / 大图 / 换封面物化）。
   final CoverStore coverStore;
 
-  /// 阅读进度存储：「移出书架」时连带清理进度（`LIB-06`）。
-  final ProgressStore progressStore;
+  /// 删书统一服务（副本 / 封面 / 进度 / 书签 / 生词 / AI 缓存 / 统计 / 分组）。
+  final BookDeletionService deletionService;
 
   /// 书架布局（分组归属的真值，`P2-02`）：本页的「分组」行读写它。
   ///
@@ -390,7 +391,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
     }
   }
 
-  /// 移出书架：二次确认 → `deleteBook`（副本 + 封面）+ 连带清进度 → pop 回书架。
+  /// 移出书架：二次确认 → 统一删书服务 → pop 回书架。
   ///
   /// 本项目**导入即入架**，无「未入架」状态，故不提供「加入书架」（见交付报告偏差声明）。
   Future<void> _removeFromShelf() async {
@@ -402,7 +403,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
       context,
       dialog: MiDialog(
         title: '移出书架',
-        message: '确定将「${_record.title}」移出书架？\n删除后书架不再列出，封面与副本文件一并清理。',
+        message: '确定将「${_record.title}」移出书架？\n将删除应用内副本、封面、阅读进度、书签、生词、AI 缓存与分组引用。',
         actions: <MiDialogAction>[
           MiDialogAction(label: '取消', onPressed: () {}),
           MiDialogAction(
@@ -414,9 +415,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
       ),
     );
     if (picked != 1) return;
-    await widget.repository.deleteBook(_record);
-    // `LIB-06` 连带清理：删除该书阅读进度文件（缺失时静默成功）。
-    await widget.progressStore.remove(_record.bookId);
+    await widget.deletionService.delete(_record);
     if (!mounted) return;
     Navigator.of(context).pop(); // 书架在 push 的 await 后刷新列表
   }
@@ -643,16 +642,18 @@ class _BookDetailPageState extends State<BookDetailPage> {
                 child: Column(
                   children: <Widget>[
                     Expanded(
-                      child: ListView(
-                        // 顶部让位 [MiTopBarMetrics.contentTopInset]（浮顶栏
-                        // 下首行不被盖）；底部留原 16。
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          MiTopBarMetrics.contentTopInset,
-                          16,
-                          16,
+                      child: AppContentConstraints(
+                        child: ListView(
+                          // 顶部让位 [MiTopBarMetrics.contentTopInset]（浮顶栏
+                          // 下首行不被盖）；底部留原 16。
+                          padding: EdgeInsets.fromLTRB(
+                            16,
+                            MiTopBarMetrics.contentTopInset,
+                            16,
+                            16,
+                          ),
+                          children: _buildSections(theme),
                         ),
-                        children: _buildSections(theme),
                       ),
                     ),
                     const Divider(height: 1),

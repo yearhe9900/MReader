@@ -21,9 +21,15 @@
 class PerfLog {
   PerfLog._();
 
-  /// 总开关（默认开；`--dart-define=MREADER_PERF_LOG=false` 静音）。
-  static const bool enabled =
-      bool.fromEnvironment('MREADER_PERF_LOG', defaultValue: true);
+  /// 总开关：release 默认关闭；debug / profile 默认开启。
+  ///
+  /// 可用 `--dart-define=MREADER_PERF_LOG=true` 在 release 显式开启（真机诊断），
+  /// 或 `false` 静音 debug。`dart.vm.product` 为编译期常量，release 不产生日志
+  /// 与书名 / 书籍 ID 输出。
+  static const bool enabled = bool.fromEnvironment(
+    'MREADER_PERF_LOG',
+    defaultValue: !const bool.fromEnvironment('dart.vm.product'),
+  );
 
   /// 内存留档（环形上限 [maxRecords]；测试可断言）。
   static final List<String> records = <String>[];

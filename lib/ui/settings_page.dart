@@ -46,6 +46,7 @@ import '../ai/provider_store.dart';
 import '../settings/settings_store.dart';
 import '../theme/app_theme.dart';
 import 'ai_settings_page.dart';
+import 'content_constraints.dart';
 import 'home_shell.dart' show kShellBottomInset;
 import 'mi_like_ui/mi_like_ui.dart'
     show MiColors, MiDimens, MiThemeMode, MiTopBar, MiTopBarMetrics, MiViewport;
@@ -159,7 +160,8 @@ class _SettingsPageState extends State<SettingsPage> {
       child: Stack(
         children: <Widget>[
           Positioned.fill(
-            child: ListView(
+            child: AppContentConstraints(
+              child: ListView(
               controller: _scrollController,
               // 顶部让位 = [MiTopBarMetrics.contentTopInset]（大标题墨心之下）；
               // 底部自留浮动胶囊底栏的空白（`kShellBottomInset`）。
@@ -182,6 +184,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                 ),
               ],
+              ),
             ),
           ),
           // 顶栏必须 Positioned 钉顶（上游 ⚠️：留作非定位子级时 Stack 按它

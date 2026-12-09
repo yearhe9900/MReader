@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mreader/library/book_record.dart';
+import 'package:mreader/library/import_service.dart';
 import 'package:mreader/library/library_repository.dart';
 import 'package:mreader/meta/cover_store.dart';
 import 'package:mreader/platform/app_paths.dart';
@@ -173,6 +174,76 @@ void main() {
         expect(await dir.exists(), isFalse,
             reason: '$sub/ 属已下线的解析缓存目录，不应再生');
       }
+    });
+
+    test('scheduleMarkRead 合并待回写，flush 一次写索引', () async {
+      final ImportResult result = await repo.importFile(
+        bytes: _txtBytes('进度合并测试'),
+        fileName: '进度.txt',
+      );
+      for (int i = 1; i <= 7; i++) {
+        repo.scheduleMarkRead(
+          result.record.bookId,
+          lastReadAt: i,
+          readProgress: i / 10,
+        );
+      }
+      // 未到 8 次：索引仍是旧值（进度文件由 ReaderPage 另行即时保存）。
+      expect((await repo.loadBooks()).single.readProgress, isNull);
+
+      repo.scheduleMarkRead(
+        result.record.bookId,
+        lastReadAt: 8,
+        readProgress: 0.8,
+      );
+      await repo.flushReadingState(); // 共享在途 flush（第 8 次已自动触发）
+      final BookRecord saved = (await repo.loadBooks()).single;
+      expect(saved.lastReadAt, 8);
+      expect(saved.readProgress, 0.8);
+    });
+
+    test('importFiles：批量新增 + 判重 + 单本失败不中断整批', () async {
+      final File f1 = File('${tempDir.path}${Platform.pathSeparator}a.txt')
+        ..writeAsStringSync('第一本');
+      final File f2 = File('${tempDir.path}${Platform.pathSeparator}b.txt')
+        ..writeAsStringSync('第二本');
+      final ImportBatchResult result = await repo.importFiles(
+        <ImportFileInput>[
+          ImportFileInput(fileName: 'a.txt', path: f1.path),
+          ImportFileInput(fileName: 'b.txt', path: f2.path),
+          const ImportFileInput(fileName: 'missing.txt', path: '/不存在/nope.txt'),
+          ImportFileInput(fileName: 'a-dup.txt', path: f1.path),
+        ],
+      );
+      expect(result.successCount, 2);
+      expect(result.duplicateCount, 1);
+      expect(result.failureCount, 1);
+      expect(result.cancelled, isFalse);
+      expect(await repo.loadBooks(), hasLength(2));
+      // 失败条目的错误是面向用户的中文，不带 Dart 异常栈。
+      expect(result.items[2].error, '未能读取文件内容');
+    });
+
+    test('importFiles：取消后不再开始下一本，已成功的仍落索引', () async {
+      final List<File> files = <File>[
+        for (int i = 0; i < 3; i++)
+          File('${tempDir.path}${Platform.pathSeparator}c$i.txt')
+            ..writeAsStringSync('第 $i 本'),
+      ];
+      int done = 0;
+      final ImportBatchResult result = await repo.importFiles(
+        <ImportFileInput>[
+          for (final File f in files)
+            ImportFileInput(fileName: f.uri.pathSegments.last, path: f.path),
+        ],
+        onProgress: (int d, int total, String name) {
+          done = d;
+        },
+        isCancelled: () => done >= 1,
+      );
+      expect(result.cancelled, isTrue);
+      expect(result.successCount, 1);
+      expect(await repo.loadBooks(), hasLength(1));
     });
 
     test('purgeOrphans：孤儿封面被清理', () async {

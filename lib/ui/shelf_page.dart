@@ -28,7 +28,7 @@
 //
 // 状态管理：`StatefulWidget` + `setState`（禁 Riverpod / Provider）。
 import 'dart:async';
-import 'dart:io' show File, Platform;
+import 'dart:io' show Platform;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -44,7 +44,9 @@ import '../diagnostics/perf_log.dart';
 import '../format/book_registry.dart';
 import '../format/book_source.dart';
 import '../format/book_instance_key.dart';
+import '../library/book_deletion_service.dart';
 import '../library/book_record.dart';
+import '../library/import_service.dart';
 import '../library/library_repository.dart';
 import '../meta/cover_store.dart';
 import '../reader/bookmark_store.dart';
@@ -198,6 +200,9 @@ class ShelfPageState extends State<ShelfPage>
   List<BookRecord> _books = <BookRecord>[];
   bool _loading = true;
   bool _importing = false;
+  int _importDone = 0;
+  int _importTotal = 0;
+  bool _importCancelRequested = false;
 
   /// 防重复开书：覆盖 **push → 关书**（`route.popped` 即释放）——防连点叠两个
   /// 阅读页；关书即释放，之后首点不被吞。
@@ -469,16 +474,15 @@ class ShelfPageState extends State<ShelfPage>
     );
   }
 
-  /// 导入书籍入口（`FilePicker` 多选 → 逐个 `importFile`）。由底栏绿圆钮的
-  /// 「更多」菜单「添加图书」项触发（`HomeShell` 经 GlobalKey 调本方法，
-  /// 原顶部加号按钮已移除）；空态引导按钮仍调本方法（`LIB-01` ②）。
+  /// 导入书籍入口（`FilePicker` 多选 → `LibraryRepository.importFiles`）。
+  ///
+  /// 批量导入在一次调用里完成：索引只加载一次、每 10 本 checkpoint；UI 显示
+  /// 进度 / 当前本数，允许取消（当前这一本完成后停止）。单本失败不会中断整批。
   Future<void> pickAndImport() async {
     final ({FileType type, List<String>? allowedExtensions}) options =
         importPickerOptions();
-    // `withData: false`（批量导入闪退修复）：`withData: true` 会在**原生侧**把
-    // 每个选中文件整本读成 `byte[]`（Android 还要再经通道拷一份进 Dart），
-    // 选 N 本书 = 原生堆与 Dart 堆同时被「全部文件字节之和」占满 → OOM 闪退。
-    // 改为只拿路径，循环里**逐本**读盘、用完即弃：峰值内存 = 单本大小。
+    // `withData: false`：原生侧不要整批读成 byte[]（批量闪退根因）；批量入口
+    // 按路径逐本读，峰值内存 = 单本大小。
     final FilePickerResult? result = await FilePicker.platform.pickFiles(
       type: options.type,
       allowedExtensions: options.allowedExtensions,
@@ -486,68 +490,83 @@ class ShelfPageState extends State<ShelfPage>
       allowMultiple: true,
     );
     if (result == null || result.files.isEmpty) return;
-
     if (!mounted) return;
-    setState(() => _importing = true);
 
-    int success = 0;
-    final List<String> errors = <String>[];
-    for (final PlatformFile file in result.files) {
-      // 逐本现读（`withData: false` 后 `bytes` 恒空 → 按 `path` 读）：本轮读完
-      // 即导入、导入完即失去引用，下一本才读，绝不把整批字节同时握在手里。
-      Uint8List? bytes = file.bytes;
-      if (bytes == null || bytes.isEmpty) {
-        final String? path = file.path;
-        try {
-          bytes =
-              (path == null || path.isEmpty) ? null : await File(path).readAsBytes();
-        } catch (_) {
-          bytes = null; // 路径失效 / 无权限 / 读到一半失败 → 与「读不到」同口径
-        }
-        if (bytes == null || bytes.isEmpty) {
-          errors.add('${file.name}：未能读取文件内容');
-          continue;
-        }
-      }
-      try {
-        final ImportResult importResult = await widget.repository.importFile(
-          bytes: bytes,
-          fileName: file.name,
-        );
-        if (importResult.isNew) {
-          success++;
-        } else {
-          errors.add('${file.name}：已存在（${importResult.record.title}）');
-        }
-      } catch (e) {
-        errors.add('${file.name}：$e');
-      }
+    _importCancelRequested = false;
+    setState(() {
+      _importing = true;
+      _importDone = 0;
+      _importTotal = result.files.length;
+    });
+
+    ImportBatchResult batch;
+    try {
+      batch = await widget.repository.importFiles(
+        <ImportFileInput>[
+          for (final PlatformFile file in result.files)
+            ImportFileInput(
+              fileName: file.name,
+              path: file.path,
+              bytes: file.bytes,
+            ),
+        ],
+        onProgress: (int done, int total, String fileName) {
+          if (!mounted) return;
+          setState(() {
+            _importDone = done;
+            _importTotal = total;
+          });
+        },
+        isCancelled: () => _importCancelRequested,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _importing = false);
+      await _showImportErrors(0, <String>['导入失败：$error']);
+      return;
     }
 
     if (!mounted) return;
-    setState(() {
-      _importing = false;
-    });
-
-    // 刷新列表
+    setState(() => _importing = false);
     await _loadBooks();
-
     if (!mounted) return;
+
+    final List<String> errors = <String>[
+      for (final ImportBatchItem item in batch.items)
+        if (item.error != null)
+          '${item.fileName}：${item.error}'
+        else if (item.duplicate)
+          '${item.fileName}：已存在（${item.record?.title ?? ''}）',
+    ];
+    final int success = batch.successCount;
     if (errors.isNotEmpty) {
-      // 失败改走错误弹框（2026-11-25）：原「网格下方常驻失败清单」红底通栏、
-      // 面积大，且只能靠下一次导入才清掉，用户无法主动消除。弹框点「知道了」/
-      // 遮罩 / 系统返回即关；明细超卡高时 MiDialog 正文区内部滚动不溢出。
       await _showImportErrors(success, errors);
     } else if (success > 0) {
-      // 全部成功仍走轻提示 [MiSnackbar]（经壳层 `MiPopupHost` 投放）：壳层无
-      // Material `Scaffold`，`ScaffoldMessenger.showSnackBar` 会断言失败。
       MiSnackbar.show(
         context,
-        message: '成功导入 $success 本',
+        message: batch.cancelled ? '已取消，成功导入 $success 本' : '成功导入 $success 本',
         duration: const Duration(seconds: 3),
       );
     }
   }
+
+  void _cancelImport() {
+    if (!_importing) return;
+    _importCancelRequested = true;
+    MiSnackbar.show(context, message: '将在当前文件完成后取消');
+  }
+
+  /// 删书统一服务：书架与详情页共用，避免两处清理范围漂移。
+  BookDeletionService get _deletionService => BookDeletionService(
+        repository: widget.repository,
+        progressStore: widget.progressStore,
+        bookmarkStore: widget.bookmarkStore,
+        vocabStore: widget.vocabStore,
+        summaryCache: widget.summaryCache,
+        ragStore: widget.ragStore,
+        statsService: widget.statsService,
+        shelfLayout: widget.shelfLayout,
+      );
 
   Future<void> _deleteBook(BookRecord record) async {
     // 二次确认（`LIB-06`）走 mi_like_ui [MiDialog] 按钮形态，与上一层长按
@@ -559,7 +578,7 @@ class ShelfPageState extends State<ShelfPage>
       barrierColor: Colors.transparent,
       builder: (BuildContext dialogContext) => MiDialog(
         title: '删除确认',
-        message: '确定删除「${record.title}」？\n删除后书架不再列出，封面文件一并清理。',
+        message: '确定删除「${record.title}」？\n将删除应用内副本、封面、阅读进度、书签、生词、AI 缓存与分组引用。',
         themeMode: navThemeModeOf(context),
         actions: <MiDialogAction>[
           MiDialogAction(
@@ -576,13 +595,7 @@ class ShelfPageState extends State<ShelfPage>
       ),
     );
     if (confirmed == true) {
-      await widget.repository.deleteBook(record);
-      // `LIB-06` 连带清理：删除该书阅读进度文件（缺失时静默成功）。
-      await widget.progressStore.remove(record.bookId);
-      // 连带清理：该书的章级 / 合并级摘要缓存。
-      await widget.summaryCache?.removeBook(record.bookId);
-      // 连带清理：该书的问答索引（内存 + 磁盘分文件）。
-      await widget.ragStore?.removeBook(record.bookId);
+      await _deletionService.delete(record);
       await _loadBooks();
     }
   }
@@ -693,7 +706,7 @@ class ShelfPageState extends State<ShelfPage>
             record: record,
             repository: widget.repository,
             coverStore: widget.coverStore,
-            progressStore: widget.progressStore,
+            deletionService: _deletionService,
             // 详情页「分组」行（`P2-02`）改的是书架布局，故注入同一个共享实例。
             shelfLayout: widget.shelfLayout,
             onOpenBook: _openBook,
@@ -1040,13 +1053,35 @@ class ShelfPageState extends State<ShelfPage>
                   ),
                 ),
                 if (_importing)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _importTotal > 0
+                            ? '$_importDone/$_importTotal'
+                            : '导入中',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      SizedBox(
+                        width: 32,
+                        height: 32,
+                        child: IconButton(
+                          key: const Key('shelf-import-cancel'),
+                          tooltip: '取消导入',
+                          padding: EdgeInsets.zero,
+                          iconSize: 18,
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: _cancelImport,
+                        ),
+                      ),
+                    ],
                   ),
                 // 头部不再有排序按钮（排序入口收进底栏「更多」菜单），
                 // 搜索行只留「搜索栏 + 取消钮」。

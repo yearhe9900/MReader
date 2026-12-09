@@ -19,6 +19,19 @@ import '../platform/app_paths.dart';
 import '../storage/atomic_file.dart';
 import 'book_record.dart';
 
+/// 一次导入的输入：文件名 + 路径或已读字节（二选一；批量导入用路径逐本读）。
+class ImportFileInput {
+  const ImportFileInput({
+    required this.fileName,
+    this.path,
+    this.bytes,
+  });
+
+  final String fileName;
+  final String? path;
+  final Uint8List? bytes;
+}
+
 /// 一次导入的产物：记录 + **已经解析好的书源** + 副本判据。
 ///
 /// [source] 是「活着的」书源（结构已解析、章节表已就绪，未 dispose）：调用方要么
@@ -64,6 +77,7 @@ class ImportService {
   Future<ImportOutcome> import({
     required Uint8List bytes,
     required String fileName,
+    String? bookId,
   }) async {
     // 1. 格式检测
     final FormatKind kind = sniffFormat(fileName: fileName, bytes: bytes);
@@ -84,18 +98,18 @@ class ImportService {
         throw const MReaderFormatException(FormatErrorCode.unsupportedFormat),
     };
 
-    // 2. 内容摘要
-    final String bookId = computeBookId(bytes);
+    // 2. 内容摘要（批量路径已算过 → 直接复用，避免重复整本哈希）
+    final String id = bookId ?? computeBookId(bytes);
 
-    // 3. 复制文件到 library/<bookId>.<ext>（`AtomicFile` 原子写入）
+    // 3. 复制文件到 library/<id>.<ext>（`AtomicFile` 原子写入）
     final Directory libDir = await _paths.subDir('library');
-    final String destFileName = '$bookId.$format';
+    final String destFileName = '$id.$format';
     final String destPath =
         '${libDir.path}${Platform.pathSeparator}$destFileName';
     await AtomicFile(destPath).writeBytes(bytes);
 
     // 4. 副本判据：用**刚落盘副本**的 mtime/size（复用池条目的 key）
-    final BookInstanceKey? cacheKey = await _keyFor(bookId, destPath);
+    final BookInstanceKey? cacheKey = await _keyFor(id, destPath);
 
     // 5~7. 解析元数据 → 封面物化 → 构造记录。
     //
@@ -113,7 +127,7 @@ class ImportService {
       // 封面物化（`PendingCover` → `StoredCover`；其它类型原样保留）
       CoverRef cover = meta.cover;
       if (cover is PendingCover) {
-        cover = await _coverStore.materialize(bookId: bookId, pending: cover);
+        cover = await _coverStore.materialize(bookId: id, pending: cover);
       }
 
       // 构造记录（带入 intro + 四来源标记：新导入的书来源天然正确，`META-08 ②`）
@@ -121,7 +135,7 @@ class ImportService {
         source: source,
         cacheKey: cacheKey,
         record: BookRecord(
-          bookId: bookId,
+          bookId: id,
           fileName: fileName,
           filePath: destFileName,
           title: meta.title,

@@ -117,7 +117,8 @@ void main() {
       // 与 Mi 参考图（393dp 三列、图宽 115.5）对齐，单列 114.8。
       expect(kShelfCoverTargetWidth, 120);
       expect(kShelfMinColumns, 1);
-      expect(kShelfMaxColumns, 64);
+      // 2026-12-09 P1：桌面 / 超宽屏不再无限增列（8 列约 960dp 目标宽）。
+      expect(kShelfMaxColumns, 8);
       expect(kShelfFallbackColumns, 3);
       // 行距 15 / 列距 11.9 = Mi 卡实测（`MiThemeCardMetrics.rowGap` / `columnGap`；
       // anx 旧值 30 / 20）。

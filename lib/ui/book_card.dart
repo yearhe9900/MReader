@@ -31,6 +31,7 @@
 // 长按抬起反馈：长按成立即**放大 1.05 + 浮起阴影**（数值出处见 [kBookLiftScale]），
 // 长按弹框（书架 `MiDialog`）关闭后复位；与 anx 的唯一差别是**不跟手**——anx 的跟手来自拖拽反馈
 // （会复制一份跟着手指飞），本项目书架已去拖拽化，只保留「抬起来」这一半视觉。
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -228,7 +229,15 @@ class _BookCardState extends State<BookCard> {
       // 本身没有底板（`Card` 透明、信息区透明），把箱式阴影画在卡片这一层等于
       // 给整卡铺一张**方角灰板**（阴影是填充形状），盖住封面圆角、长按时整块变暗。
       // 详见 [kBookLiftShadow]。
-      child: Card(
+      child: Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: _semanticLabel(),
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress == null
+            ? null
+            : () => unawaited(_handleLongPress()),
+        child: Card(
         // 无卡片观感：透明底 + 零 elevation + 不裁剪（阴影要画到卡片外）+ 零外边距。
         color: Colors.transparent,
         elevation: 0,
@@ -278,7 +287,19 @@ class _BookCardState extends State<BookCard> {
           ),
         ),
       ),
-    );
+    ),
+  );
+  }
+
+  /// 书卡的整体无障碍标签（读屏一次读完，不重复播报书名 / 作者）。
+  String _semanticLabel() {
+    final double? progress = widget.record.readProgress;
+    final String author =
+        widget.record.author.isEmpty ? '未知作者' : widget.record.author;
+    final String read = progress == null
+        ? '未开始阅读'
+        : '已读 ${(progress * 100).round()}%';
+    return '《${widget.record.title}》，$author，$read。双击打开，长按更多操作。';
   }
 
   /// 封面外框：**两层投影 + Squircle 裁剪**（上游 Squircle 批 `78588a8`

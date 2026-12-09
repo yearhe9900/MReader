@@ -92,6 +92,19 @@ class StatsService {
     _notify();
   }
 
+  /// 删除某本书的统计记录（删书连带清理），并刷新内存与监听。
+  ///
+  /// 失败静默：统计是附属数据，删书主流程不应因它失败。
+  Future<void> removeBook(String bookId) async {
+    try {
+      await _store.removeBook(bookId);
+    } catch (_) {
+      return;
+    }
+    _sessions = await _store.loadAll();
+    _notify();
+  }
+
   /// 设置起始日期（`null` = 不限）；落盘 + 通知。
   Future<void> setSinceDate(DateTime? date) async {
     _sinceDay = date == null ? null : sessionDayKey(date.millisecondsSinceEpoch);

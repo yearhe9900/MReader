@@ -12,6 +12,7 @@ import '../ai/vocab_store.dart';
 import 'home_shell.dart' show kShellBottomInset;
 import 'mi_like_ui/mi_like_ui.dart'
     show MiColors, MiScrollBinder, MiThemeMode, MiTopBar, MiTopBarMetrics;
+import 'content_constraints.dart';
 import 'placeholder_page.dart';
 import 'settings_kit.dart';
 
@@ -87,7 +88,8 @@ class _NotesPageState extends State<NotesPage> {
           child: Stack(
             children: <Widget>[
               Positioned.fill(
-                child: ListView(
+                child: AppContentConstraints(
+                  child: ListView(
                   // 顶部让位 [MiTopBarMetrics.contentTopInset]（大标题墨心之下）；
                   // 底部浮动底栏不占布局高度，内容自留空白（`kShellBottomInset`）。
                   padding: const EdgeInsets.fromLTRB(
@@ -142,6 +144,7 @@ class _NotesPageState extends State<NotesPage> {
                     ),
                   ),
                 ],
+                ),
               ),
             ),
               // 顶栏钉顶（`settings_page` 同款：留作非定位子级时 Stack 按它

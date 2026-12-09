@@ -28,6 +28,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart' show PointerScrollEvent, PointerSignalEvent, kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../ai/ai_client.dart';
 import '../ai/provider_store.dart';
@@ -106,6 +107,9 @@ const int _kMaxRestoreFrames = 8;
 
 /// 占位块在「尚无任何已加载章可测」时的默认高度（逻辑像素）。
 const double _kDefaultChapterHeight = 480;
+
+/// 正文排版区最大宽度（dp）：桌面 / 平板不限宽会让一行过长；手机远小于此值。
+const double kReaderMaxContentWidth = 820;
 
 /// 章标题块顶部空档（**章间空行隔离**）：每个标题块都带 ⇒ 章与章恒隔一个空行量级。
 const double _kHeadingGapTop = 24;
@@ -711,7 +715,7 @@ class _ReaderPageState extends State<ReaderPage>
     _ttsAudio = null;
     if (ttsAudio != null) unawaited(ttsAudio.end());
     _finishSession(); // 退出阅读页：停止计时并落库（`STAT-01`；写库只在此与切后台）
-    unawaited(_saveProgress());
+    unawaited(_saveProgressAndFlush());
     _imageCache.dispose();
     _controller?.dispose();
     _skeletonRevealTimeout?.cancel();
@@ -736,7 +740,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (state == AppLifecycleState.paused) {
       _finishSession();
       // 切后台也落一次进度（`SYNC-06` 退出 App 上报的真值别停在上次关页）。
-      unawaited(_saveProgress());
+      unawaited(_saveProgressAndFlush());
     } else if (state == AppLifecycleState.resumed &&
         _tracker == null &&
         !_disposed) {
@@ -3681,7 +3685,7 @@ class _ReaderPageState extends State<ReaderPage>
     );
     try {
       await widget.progressStore.save(progress);
-      await widget.repository.markRead(
+      widget.repository.scheduleMarkRead(
         widget.record.bookId,
         lastReadAt: now,
         readProgress: _overallProgress(index, pos),
@@ -3689,6 +3693,12 @@ class _ReaderPageState extends State<ReaderPage>
     } catch (_) {
       // 保存失败不影响阅读；下次保存重试。
     }
+  }
+
+  /// 落进度并强制把合并中的阅读状态写回索引（关书 / 切后台专用）。
+  Future<void> _saveProgressAndFlush() async {
+    await _saveProgress();
+    await widget.repository.flushReadingState();
   }
 
   /// 组装设备本地版面快照（`localHint`）；视口 / 控制器未就绪时返回 `null`。
@@ -4183,6 +4193,59 @@ class _ReaderPageState extends State<ReaderPage>
   /// 图片页里中央点击被「点页全屏缩放」占用，故需要一个模式无关的入口）；
   /// 顶栏与全屏浮层的切换按钮已移除（详见 `_fullscreen` 字段注释）。
   /// 显隐带滑入 / 滑出动画，收口在 [_setChromeShown]。
+  /// 桌面键盘快捷键（阅读页 Focus 树根绑定）。
+  ///
+  /// 分页翻页模式：空格 / PageDown / 右方向键 = 下一页；PageUp / 左方向键 =
+  /// 上一页。滚动模式：空格 / PageDown / PageUp 按视口 90% 滚动。
+  /// Esc 收 chrome，Ctrl/Cmd+F 打开全文搜索。
+  Map<ShortcutActivator, VoidCallback> _keyboardBindings() {
+    return <ShortcutActivator, VoidCallback>{
+      const SingleActivator(LogicalKeyboardKey.space): _keyboardNextPage,
+      const SingleActivator(LogicalKeyboardKey.pageDown): _keyboardNextPage,
+      const SingleActivator(LogicalKeyboardKey.pageUp): _keyboardPrevPage,
+      const SingleActivator(LogicalKeyboardKey.arrowRight): _keyboardNextPage,
+      const SingleActivator(LogicalKeyboardKey.arrowLeft): _keyboardPrevPage,
+      const SingleActivator(LogicalKeyboardKey.escape): _exitChrome,
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true): _openSearch,
+      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+    };
+  }
+
+  void _keyboardNextPage() {
+    if (_pagedMode && _pageTurnModeAsTurn) {
+      if (_canTurn(TurnDirection.next)) {
+        _onTurnCommitted(TurnDirection.next);
+      }
+      return;
+    }
+    _keyboardScrollPage(1);
+  }
+
+  void _keyboardPrevPage() {
+    if (_pagedMode && _pageTurnModeAsTurn) {
+      if (_canTurn(TurnDirection.prev)) {
+        _onTurnCommitted(TurnDirection.prev);
+      }
+      return;
+    }
+    _keyboardScrollPage(-1);
+  }
+
+  void _keyboardScrollPage(double direction) {
+    final ScrollController? controller = _controller;
+    if (controller == null || !controller.hasClients) return;
+    final ScrollPosition position = controller.position;
+    final double delta = position.viewportDimension * 0.9;
+    final double target = (controller.offset + direction * delta)
+        .clamp(0.0, position.maxScrollExtent)
+        .toDouble();
+    unawaited(controller.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    ));
+  }
+
   void _toggleFullscreen() => _setChromeShown(_fullscreen);
 
   /// 唤出 / 收起 chrome（**带动画的唯一写入口**）。
@@ -4390,7 +4453,11 @@ class _ReaderPageState extends State<ReaderPage>
       ),
     );
 
-    final Widget page = Scaffold(
+    final Widget page = Focus(
+      autofocus: true,
+      child: CallbackShortcuts(
+        bindings: _keyboardBindings(),
+        child: Scaffold(
       backgroundColor: _pageColor(theme),
       // `TYP-09` 契约：**唤出 / 收起 chrome 不得改变正文排版区高度**。
       //
@@ -4534,6 +4601,8 @@ class _ReaderPageState extends State<ReaderPage>
       // `LayoutBuilder`；换回 `Stack(Positioned.fill(...), 模糊层)` 即判红
       //（`reader_chrome_blur_test` 钉住 `Scaffold.body is LayoutBuilder`）。
       body: _buildBody(theme, systemPadding, systemTextScaler),
+        ),
+      ),
     );
     // **揭幕闩**（延迟路径）：`_skeletonCover` 期间骨架作为**不透明幕布**盖在
     // **整页**之上——不只正文，还包括底部读数层（章节 / 页 / 百分比）：
@@ -4992,6 +5061,8 @@ class _ReaderPageState extends State<ReaderPage>
   /// 当前朗读段变化：刷高亮 +（跟随开着且段落不够可见时）滚入可视区。
   void _onTtsActive(int chapterIndex, int paraIndex) {
     if (!mounted || _disposed) return;
+    // 朗读也是阅读活跃：不触摸屏幕的听书同样计入统计（否则长章节只记 3 分钟）。
+    _noteReading();
     setState(() {
       _speaking = (chapterIndex: chapterIndex, paraIndex: paraIndex);
     });
@@ -5106,7 +5177,7 @@ class _ReaderPageState extends State<ReaderPage>
         updatedAt: now,
         localHint: hint,
       ));
-      await widget.repository.markRead(
+      widget.repository.scheduleMarkRead(
         widget.record.bookId,
         lastReadAt: now,
         readProgress: _overallProgress(index, pos),
@@ -5466,7 +5537,17 @@ class _ReaderPageState extends State<ReaderPage>
     // 在布局期拿到视口尺寸（用于版面签名与坐标换算），并据内容就绪创建控制器。
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        _viewportWidth = constraints.maxWidth;
+        // 正文宽度上限：只作用于文本分页模式；PDF / CBZ 图片页保持整宽。
+        final double contentWidth = _pagedMode
+            ? math.max(
+                1.0,
+                math.min(
+                  constraints.maxWidth - _settings.pageMargin.horizontal,
+                  kReaderMaxContentWidth,
+                ),
+              )
+            : constraints.maxWidth;
+        _viewportWidth = contentWidth;
         _viewportHeight = constraints.maxHeight;
         // 正文**可用**高度：扣掉顶部系统栏 + 底部常驻读数让位。
         //
@@ -5491,7 +5572,7 @@ class _ReaderPageState extends State<ReaderPage>
           constraints.maxHeight - topInset - reserve,
         );
         _syncPageConfig(PaginationConfig(
-          pageWidth: constraints.maxWidth - _settings.pageMargin.horizontal,
+          pageWidth: contentWidth,
           // 页高按**可用**高度算：否则每页都会被上下各切掉一截。
           pageHeight: usableHeight > 0
               ? usableHeight
@@ -5575,20 +5656,27 @@ class _ReaderPageState extends State<ReaderPage>
                           onTapDown: _onContentTapDown,
                           onTapUp: _onContentTapUp,
                           onTapCancel: _onContentTapCancel,
-                          child: _pagedMode
-                              ? _buildPagedBody()
-                              : ListView.builder(
-                                  controller: _controller,
-                                  // 进度指示条的占位已由**上方那个 Padding**
-                                  // （`reserve`）统一提供，此处只需章节间的呼吸留白。
-                                  padding:
-                                      const EdgeInsets.only(top: 8, bottom: 12),
-                                  itemCount: chapters.length,
-                                  itemBuilder:
-                                      (BuildContext context, int index) =>
-                                          _buildChapterItem(
-                                              theme, bodyStyle, index),
-                                ),
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: SizedBox(
+                              width: contentWidth,
+                              height: double.infinity,
+                              child: _pagedMode
+                                  ? _buildPagedBody()
+                                  : ListView.builder(
+                                      controller: _controller,
+                                      // 进度指示条的占位已由**上方那个 Padding**
+                                      // （`reserve`）统一提供，此处只需章节间的呼吸留白。
+                                      padding: const EdgeInsets.only(
+                                          top: 8, bottom: 12),
+                                      itemCount: chapters.length,
+                                      itemBuilder:
+                                          (BuildContext context, int index) =>
+                                              _buildChapterItem(
+                                                  theme, bodyStyle, index),
+                                    ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

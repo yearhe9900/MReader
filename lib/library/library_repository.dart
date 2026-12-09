@@ -8,11 +8,13 @@
 //   · [importFile]：判重（`LIB-05`）+ 导入 + 索引更新（`LIB-02`）；
 //   · [deleteBook]：副本 + 封面 + 索引连带清理（`LIB-06`）；
 //   · [purgeOrphans]：孤儿封面 GC（`META-06 ③`）。
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
 import '../format/book_source.dart';
 import '../format/book_instance_key.dart';
+import '../format/error_messages.dart';
 import '../format/rust_kernel_source.dart';
 import '../format/book_source_pool.dart';
 import '../meta/cover_store.dart';
@@ -32,7 +34,56 @@ class ImportResult {
   final bool isNew;
 }
 
+/// 单本导入（批量入口）的结果。
+class ImportBatchItem {
+  const ImportBatchItem({
+    required this.fileName,
+    this.record,
+    this.error,
+    this.isNew = false,
+    this.duplicate = false,
+  });
+
+  final String fileName;
+  final BookRecord? record;
+
+  /// 面向用户的失败原因（已是中文格式文案）；成功 / 重复时为 null。
+  final String? error;
+
+  /// 是否新增成功。
+  final bool isNew;
+
+  /// 内容判重命中（`record` 为已有记录）。
+  final bool duplicate;
+}
+
+/// 批量导入汇总。
+class ImportBatchResult {
+  const ImportBatchResult({
+    required this.items,
+    required this.cancelled,
+  });
+
+  final List<ImportBatchItem> items;
+
+  /// 用户取消（已成功导入的条目仍会落索引）。
+  final bool cancelled;
+
+  int get successCount => items.where((ImportBatchItem e) => e.isNew).length;
+  int get duplicateCount =>
+      items.where((ImportBatchItem e) => e.duplicate).length;
+  int get failureCount =>
+      items.where((ImportBatchItem e) => e.error != null).length;
+}
+
 /// 书库仓库：索引 + CoverStore + ImportService 的胶水。
+/// 进度回写索引的合并窗口：每 N 次阅读进度保存才重写一次 `index.json`。
+///
+/// 阅读页每翻一页 / TTS 每读一段都会保存进度文件（小、必要）；但 `BookRecord`
+/// 的 `lastReadAt / readProgress` 在整份索引里，逐次重写 = 全库 JSON + 备份轮转。
+/// 8 次一合并，并在关书 / 切后台强制 flush。
+const int kReadingStateFlushEvery = 8;
+
 class LibraryRepository {
   LibraryRepository({
     required AppPaths paths,
@@ -46,6 +97,16 @@ class LibraryRepository {
   final CoverStore _coverStore;
   final BookIndex _index;
   final ImportService _importService;
+
+  /// 待回写索引的阅读状态（bookId → 最新值；同书合并）。
+  final Map<String, ({int lastReadAt, double readProgress})> _pendingReadStates =
+      <String, ({int lastReadAt, double readProgress})>{};
+
+  /// 距上次 flush 的保存次数（达到 [kReadingStateFlushEvery] 触发写盘）。
+  int _readStateSavesSinceFlush = 0;
+
+  /// 在途 flush（并发调用共享同一 Future，避免读-改-写交错）。
+  Future<bool>? _flushingReadStates;
 
   /// **已解析书源复用池**（§2.108）：导入即入池、关书回池，同一本书再开时零读盘零解析。
   late final BookSourcePool _sourcePool = BookSourcePool();
@@ -89,6 +150,7 @@ class LibraryRepository {
     final ImportOutcome outcome = await _importService.import(
       bytes: bytes,
       fileName: fileName,
+      bookId: bookId,
     );
     final BookRecord record = outcome.record;
 
@@ -99,6 +161,111 @@ class LibraryRepository {
     // dispose，这里恒不泄漏。
     _sourcePool.put(record.bookId, outcome.cacheKey, outcome.source);
     return ImportResult(record: record, isNew: true);
+  }
+
+  /// 批量导入：索引只加载一次、每 10 本 checkpoint、结束统一落盘。
+  ///
+  /// [onProgress] 在每本处理完后回调（`done` 为已完成数，从 1 开始）；
+  /// [isCancelled] 返回 true 时不再开始下一本，已成功的条目仍会落索引。
+  /// 单本失败不会中断整批；失败原因已是面向用户的中文（格式错误走
+  /// `MReaderFormatException.message`）。
+  Future<ImportBatchResult> importFiles(
+    List<ImportFileInput> files, {
+    void Function(int done, int total, String fileName)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final List<BookRecord> existing = await _index.load();
+    final Map<String, BookRecord> byId = <String, BookRecord>{
+      for (final BookRecord r in existing) r.bookId: r,
+    };
+    final List<BookRecord> next = List<BookRecord>.of(existing);
+    final List<ImportBatchItem> items = <ImportBatchItem>[];
+    final List<ImportOutcome> imported = <ImportOutcome>[];
+    bool cancelled = false;
+
+    for (int i = 0; i < files.length; i++) {
+      if (isCancelled?.call() == true) {
+        cancelled = true;
+        break;
+      }
+      final ImportFileInput input = files[i];
+      Uint8List? bytes = input.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        final String? path = input.path;
+        if (path != null && path.isNotEmpty) {
+          try {
+            bytes = await File(path).readAsBytes();
+          } catch (_) {
+            bytes = null;
+          }
+        }
+      }
+      if (bytes == null || bytes.isEmpty) {
+        items.add(ImportBatchItem(
+          fileName: input.fileName,
+          error: '未能读取文件内容',
+        ));
+      } else {
+        final String bookId = ImportService.computeBookId(bytes);
+        final BookRecord? old = byId[bookId];
+        if (old != null) {
+          items.add(ImportBatchItem(
+            fileName: input.fileName,
+            record: old,
+            duplicate: true,
+          ));
+        } else {
+          try {
+            final ImportOutcome outcome = await _importService.import(
+              bytes: bytes,
+              fileName: input.fileName,
+              bookId: bookId,
+            );
+            next.add(outcome.record);
+            byId[bookId] = outcome.record;
+            imported.add(outcome);
+            items.add(ImportBatchItem(
+              fileName: input.fileName,
+              record: outcome.record,
+              isNew: true,
+            ));
+          } catch (error) {
+            items.add(ImportBatchItem(
+              fileName: input.fileName,
+              error: error is MReaderFormatException ? error.message : '$error',
+            ));
+          }
+        }
+      }
+      onProgress?.call(i + 1, files.length, input.fileName);
+      // 每 10 本 checkpoint 一次：中途崩溃最多丢本批尾部，已导入书不全部重来。
+      if ((i + 1) % 10 == 0 && next.length != existing.length) {
+        await _index.save(next);
+      }
+    }
+
+    if (next.length != existing.length) {
+      try {
+        await _index.save(next);
+      } catch (_) {
+        // 索引未落盘：销毁刚解析的书源，调用方按失败处理。
+        for (final ImportOutcome outcome in imported) {
+          try {
+            await outcome.source.dispose();
+          } catch (_) {}
+        }
+        rethrow;
+      }
+    }
+    // 索引落盘后再入复用池；池会按上限自行 dispose。
+    for (final ImportOutcome outcome in imported) {
+      _sourcePool.put(
+        outcome.record.bookId,
+        outcome.cacheKey,
+        outcome.source,
+      );
+    }
+    return ImportBatchResult(items: items, cancelled: cancelled);
   }
 
   /// 删除一本书（`LIB-06`：副本 + 封面 + 索引条目连带清理）。**二次确认**在 UI 层
@@ -224,6 +391,81 @@ class LibraryRepository {
     }
     if (!found) return;
     await _index.save(next);
+  }
+
+  /// 合并阅读状态并延迟回写索引（阅读页每页 / TTS 每段走这里）。
+  ///
+  /// 不等待落盘；达到 [kReadingStateFlushEvery] 次自动 flush。关书 / 切后台必须
+  /// 调 [flushReadingState] 保证最后一次状态落盘。
+  void scheduleMarkRead(
+    String bookId, {
+    required int lastReadAt,
+    required double readProgress,
+  }) {
+    _pendingReadStates[bookId] = (
+      lastReadAt: lastReadAt,
+      readProgress: readProgress,
+    );
+    _readStateSavesSinceFlush++;
+    if (_readStateSavesSinceFlush >= kReadingStateFlushEvery) {
+      unawaited(flushReadingState());
+    }
+  }
+
+  /// 把待回写的阅读状态合并进索引（一次 load + 一次 save）。
+  ///
+  /// 失败静默：待回写值保留，下次 flush 重试；不影响阅读主流程。
+  /// 在途 flush 期间新增的 pending 会在本轮结束后**继续下一轮**——关书时不会
+  /// 因为「刚好撞上自动 flush」而丢掉最后一页。
+  Future<void> flushReadingState() async {
+    while (true) {
+      final Future<bool>? running = _flushingReadStates;
+      if (running != null) {
+        await running;
+        continue;
+      }
+      if (_pendingReadStates.isEmpty) return;
+      final Future<bool> next = _flushReadingStateNow();
+      _flushingReadStates = next;
+      final bool ok = await next;
+      if (identical(_flushingReadStates, next)) {
+        _flushingReadStates = null;
+      }
+      if (!ok) return; // 失败：保留 pending，下次再试
+    }
+  }
+
+  Future<bool> _flushReadingStateNow() async {
+    if (_pendingReadStates.isEmpty) return true;
+    final Map<String, ({int lastReadAt, double readProgress})> pending =
+        Map<String, ({int lastReadAt, double readProgress})>.of(
+      _pendingReadStates,
+    );
+    _pendingReadStates.clear();
+    _readStateSavesSinceFlush = 0;
+    try {
+      final List<BookRecord> records = await _index.load();
+      final List<BookRecord> next = <BookRecord>[];
+      for (final BookRecord r in records) {
+        final ({int lastReadAt, double readProgress})? state =
+            pending[r.bookId];
+        if (state == null) {
+          next.add(r);
+        } else {
+          next.add(r.copyWith(
+            lastReadAt: state.lastReadAt,
+            readProgress: state.readProgress,
+          ));
+        }
+      }
+      await _index.save(next);
+      return true;
+    } catch (_) {
+      // 保留待回写值，下一次 flush / 关书再试。
+      _pendingReadStates.addAll(pending);
+      _readStateSavesSinceFlush += pending.length;
+      return false;
+    }
   }
 
   /// 用 [record] 整体替换索引中的同 `bookId` 条目（`META-09` 编辑 / 恢复自动值落盘）。

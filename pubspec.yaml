@@ -11,6 +11,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Material / Cupertino 控件的中文文案（复制 / 粘贴菜单、语义标签等）。
+  flutter_localizations:
+    sdk: flutter
 
   # 选择本地 EPUB 文件（Android/iOS/Windows/macOS/Linux）。
   file_picker: ^8.1.2

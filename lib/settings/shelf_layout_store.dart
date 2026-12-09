@@ -360,6 +360,37 @@ class ShelfLayoutStore {
     );
   }
 
+  /// 删除一组书的全部布局引用（删书连带清理；幂等）。
+  ///
+  /// 同时清掉变空的分组——书都删光了，空壳没有存在意义（与 [prune] 同口径）。
+  Future<void> removeBooks(Set<String> bookIds) async {
+    if (bookIds.isEmpty) return;
+    final List<String> order = _layout.order
+        .where((String id) => !bookIds.contains(id))
+        .toList(growable: false);
+    final List<BookGroup> groups = <BookGroup>[];
+    bool changed = false;
+    for (final BookGroup group in _layout.groups) {
+      final List<String> kept = group.bookIds
+          .where((String id) => !bookIds.contains(id))
+          .toList(growable: false);
+      if (kept.length != group.bookIds.length) changed = true;
+      if (kept.isNotEmpty) groups.add(group.copyWith(bookIds: kept));
+    }
+    if (groups.length != _layout.groups.length) changed = true;
+    if (!changed &&
+        order.length == _layout.order.length) {
+      return;
+    }
+    await _update(_layout.copyWith(order: order, groups: groups));
+  }
+
+  /// 删除一本书的布局引用（[removeBooks] 的单书便捷入口）。
+  Future<void> removeBook(String bookId) => removeBooks(<String>{bookId});
+
+  /// 清空所有布局（测试 / 特殊场景）。
+  Future<void> clear() => _update(const ShelfLayout());
+
   /// 清理孤儿引用（书目已从书架删除）。
   ///
   /// 顺带清掉**变空的分组**——书都删光了，空壳没有存在意义（书架筛选 chip

@@ -53,8 +53,8 @@ const double kShelfCoverTargetWidth = 120;
 /// `crossAxisCount > 0`，极窄窗口（<120px）下 `~/` 会算出 0。
 const int kShelfMinColumns = 1;
 
-/// 网格列数上限（纯防御，正常视口用不到）。
-const int kShelfMaxColumns = 64;
+/// 网格列数上限（桌面超宽屏不再无限增列；120dp 目标宽下 8 列约 960dp）。
+const int kShelfMaxColumns = 8;
 
 /// 无宽度信息时的回退列数（anx 的手机默认值 3）。
 const int kShelfFallbackColumns = 3;

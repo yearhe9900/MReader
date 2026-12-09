@@ -55,6 +55,8 @@ jobs:
           test/meta
           test/format
           test/epub
+          test/tts
+          test/stats
 
   rust:
     runs-on: ubuntu-latest

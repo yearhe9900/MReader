@@ -63,6 +63,30 @@ class SessionStore {
     }
   }
 
+  /// 删除某本书的全部会话记录（删书连带清理）。
+  ///
+  /// 只重写确实包含该书的月份分片；空分片保留为空文件（下次 merge 可复用），
+  /// 不做目录级删除，避免与并发写入竞态。
+  Future<void> removeBook(String bookId) async {
+    final Directory dir = await _paths.subDir(dirName);
+    await for (final FileSystemEntity entity in dir.list()) {
+      if (entity is! File) continue;
+      final String name = entity.path.split(Platform.pathSeparator).last;
+      if (!_shardName.hasMatch(name)) continue;
+      final JsonStore store = JsonStore(AtomicFile(entity.path));
+      final Map<String, ReadingSession> merged =
+          _decodeShard(await store.read());
+      final int before = merged.length;
+      merged.removeWhere((_, ReadingSession s) => s.bookId == bookId);
+      if (merged.length == before) continue;
+      final List<ReadingSession> list = merged.values.toList()..sort(byStart);
+      await store.write(<String, Object?>{
+        'sessions': list.map((ReadingSession s) => s.toJson()).toList(),
+      });
+    }
+  }
+
+
   /// 加载全部分片记录（按 `startedAt` 升序、同刻按 `id` 稳定排序）。
   Future<List<ReadingSession>> loadAll() async {
     final Directory dir = await _paths.subDir(dirName);

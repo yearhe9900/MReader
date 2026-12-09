@@ -153,6 +153,14 @@ class VocabStore {
     return _update(next);
   }
 
+  /// 删除某本书的全部生词（删书连带清理；幂等）。
+  Future<void> removeByBook(String bookId) {
+    final List<VocabEntry> next = List<VocabEntry>.of(_entries)
+      ..removeWhere((VocabEntry e) => e.bookId == bookId);
+    if (next.length == _entries.length) return Future<void>.value();
+    return _update(next);
+  }
+
   /// 订阅变更。
   void addListener(void Function() listener) => _listeners.add(listener);
 
