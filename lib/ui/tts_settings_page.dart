@@ -17,13 +17,17 @@ import '../ai/provider_config.dart';
 import '../ai/provider_store.dart';
 import '../tts/online_tts.dart';
 import 'home_shell.dart' show kShellBottomInset;
+import 'content_kit.dart';
 import 'mi_like_ui/mi_like_ui.dart'
     show
+        MiButton,
+        MiButtonVariant,
         MiColors,
         MiDialog,
         MiDialogAction,
         MiDialogActionStyle,
         MiScrollBinder,
+        MiTheme,
         MiThemeMode,
         MiTopBar,
         MiTopBarMetrics,
@@ -258,9 +262,12 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
                 child: SizedBox(
                   height: MiTopBarMetrics.backDiameter,
                   child: Center(
-                    child: TextButton(
+                    // 顶栏动作钮：mi_like 胶囊文本形态（TextButton 退场）。
+                    child: MiButton(
+                      label: '保存',
+                      variant: MiButtonVariant.text,
+                      themeMode: MiTheme.modeOf(context),
                       onPressed: _save,
-                      child: const Text('保存'),
                     ),
                   ),
                 ),
@@ -280,24 +287,25 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: <Widget>[
-              ChoiceChip(
+          // 模式切换：mi_like 胶囊分段（ChoiceChip 退场；段带测试 key，
+          // 长标签放宽段宽上限）。
+          child: MiSegmented<OnlineTtsMode>(
+            segments: <MiSegment<OnlineTtsMode>>[
+              MiSegment<OnlineTtsMode>(
                 key: const Key('tts-online-mode-url'),
-                label: Text(OnlineTtsMode.urlTemplate.label),
-                selected: _mode == OnlineTtsMode.urlTemplate,
-                onSelected: (_) => setState(() => _mode = OnlineTtsMode.urlTemplate),
+                value: OnlineTtsMode.urlTemplate,
+                label: OnlineTtsMode.urlTemplate.label,
               ),
-              ChoiceChip(
+              MiSegment<OnlineTtsMode>(
                 key: const Key('tts-online-mode-openai'),
-                label: Text(OnlineTtsMode.openaiSpeech.label),
-                selected: _mode == OnlineTtsMode.openaiSpeech,
-                onSelected: (_) =>
-                    setState(() => _mode = OnlineTtsMode.openaiSpeech),
+                value: OnlineTtsMode.openaiSpeech,
+                label: OnlineTtsMode.openaiSpeech.label,
               ),
             ],
+            value: _mode,
+            onChanged: (OnlineTtsMode next) => setState(() => _mode = next),
+            themeMode: MiTheme.modeOf(context),
+            maxItemWidth: 160,
           ),
         ),
       ],
@@ -311,7 +319,6 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
       footer: '{text} 会被替换为朗读文本（按所选编码百分号编码）；每行一个请求头。',
       children: <Widget>[
         _field('URL 模板', _urlTemplate, hint: 'https://example.com/tts?q={text}'),
-        const Divider(height: 1),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Column(
@@ -324,29 +331,28 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
                     ),
               ),
               const SizedBox(height: 4),
-              Wrap(
-                spacing: 8,
-                children: <Widget>[
-                  ChoiceChip(
+              // 编码切换：mi_like 胶囊分段（ChoiceChip 退场；段带测试 key）。
+              MiSegmented<OnlineTtsEncoding>(
+                segments: <MiSegment<OnlineTtsEncoding>>[
+                  MiSegment<OnlineTtsEncoding>(
                     key: const Key('tts-online-enc-utf8'),
-                    label: Text(OnlineTtsEncoding.utf8.label),
-                    selected: _encoding == OnlineTtsEncoding.utf8,
-                    onSelected: (_) =>
-                        setState(() => _encoding = OnlineTtsEncoding.utf8),
+                    value: OnlineTtsEncoding.utf8,
+                    label: OnlineTtsEncoding.utf8.label,
                   ),
-                  ChoiceChip(
+                  MiSegment<OnlineTtsEncoding>(
                     key: const Key('tts-online-enc-gbk'),
-                    label: Text(OnlineTtsEncoding.gbk.label),
-                    selected: _encoding == OnlineTtsEncoding.gbk,
-                    onSelected: (_) =>
-                        setState(() => _encoding = OnlineTtsEncoding.gbk),
+                    value: OnlineTtsEncoding.gbk,
+                    label: OnlineTtsEncoding.gbk.label,
                   ),
                 ],
+                value: _encoding,
+                onChanged: (OnlineTtsEncoding next) =>
+                    setState(() => _encoding = next),
+                themeMode: MiTheme.modeOf(context),
               ),
             ],
           ),
         ),
-        const Divider(height: 1),
         _field(
           '请求头（每行「名称: 值」，可选）',
           _headers,
@@ -364,14 +370,10 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
       footer: '请求 POST {Base URL}/audio/speech；语速跟随朗读设置的语速滑块。',
       children: <Widget>[
         _field('Base URL', _baseUrl, hint: 'https://api.openai.com/v1'),
-        const Divider(height: 1),
         _field('模型', _model, hint: OnlineTtsConfig.defaultModel),
-        const Divider(height: 1),
         _field('音色', _voice, hint: OnlineTtsConfig.defaultVoice),
-        const Divider(height: 1),
         _field('音频格式', _format, hint: OnlineTtsConfig.defaultFormat),
         if (aiStore != null) ...<Widget>[
-          const Divider(height: 1),
           SettingsTile(
             key: const Key('tts-online-import-ai'),
             icon: Icons.plagiarism_outlined,
@@ -424,22 +426,27 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
       header: '音频缓存',
       footer: '同一段文本二次朗读直接命中本地音频，不重复请求。',
       children: <Widget>[
-        ListTile(
-          leading: const Icon(Icons.library_music_outlined),
-          title: const Text('清理音频缓存'),
-          subtitle: FutureBuilder<int>(
+        // 形制 = 内容行 + 尾随动作钮（Material `ListTile` / `TextButton`
+        // 退场）；副文是动态计数，走 [ContentRow.subtitleWidget]。
+        ContentRow(
+          title: '清理音频缓存',
+          subtitleWidget: FutureBuilder<int>(
             key: Key('tts-online-cache-count-$_cacheEpoch'),
             future: widget.store.cache.count(),
             builder: (BuildContext context, AsyncSnapshot<int> snap) {
               final int? n = snap.data;
-              if (n == null) return const Text('统计中…');
-              return Text('已缓存 $n 段音频');
+              final TextStyle style =
+                  ContentStyles.rowSubtitle(Theme.of(context));
+              if (n == null) return Text('统计中…', style: style);
+              return Text('已缓存 $n 段音频', style: style);
             },
           ),
-          trailing: TextButton(
+          trailing: MiButton(
             key: const Key('tts-online-clear-cache'),
+            label: '清理',
+            variant: MiButtonVariant.text,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _clearCache,
-            child: const Text('清理'),
           ),
         ),
       ],

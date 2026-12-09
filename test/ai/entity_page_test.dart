@@ -22,6 +22,7 @@ import 'package:mreader/settings/perf_prefs_store.dart';
 import 'package:mreader/ui/entity_page.dart';
 import 'package:mreader/ui/glass_runtime.dart';
 import 'package:mreader/ui/glass_scope.dart';
+import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart' show MiButton;
 
 import '../test_config.dart';
 
@@ -297,10 +298,10 @@ void main() {
     expect(find.text('主角，药师弟子'), findsOneWidget);
     expect(find.text('人物'), findsOneWidget);
     expect(find.text('势力'), findsOneWidget);
-    // `AI-07` ② 出场章节 chip（0-based → 显示第 1 章）。
-    expect(find.widgetWithText(TextButton, '第1章'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '第3章'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, '第1章'));
+    // `AI-07` ② 出场章节 chip（0-based → 显示第 1 章；已换 mi_like 胶囊）。
+    expect(find.widgetWithText(MiButton, '第1章'), findsOneWidget);
+    expect(find.widgetWithText(MiButton, '第3章'), findsOneWidget);
+    await tester.tap(find.widgetWithText(MiButton, '第1章'));
     expect(jumps, <int>[0]);
     // 完成态动作：重新生成在场、停止消失。
     expect(find.byKey(const Key('entity-generate')), findsOneWidget);

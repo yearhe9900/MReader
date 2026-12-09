@@ -335,11 +335,14 @@ void main() {
       await tester.pumpWidget(buildApp());
       await _settle(tester);
 
-      // 事实源同口径：头部磨砂 = `MiTopBar.headerBlurBands`（平台 8.5dp 线性
-      // 衰减、胶囊行底后羽化收尾），extent = 状态栏 0 + 头部 96.1。
+      // 事实源同口径：头部磨砂 = `MiTopBar.headerBlurBands`（平台 5.5dp 线性
+      // 衰减、胶囊行底后羽化收尾），extent = 状态栏 0 + 头部 96.1 + 底缘羽化
+      // 14dp（`MiGradientBlurProfile.edgeFeather`，上游 Telegram 配方）。
+      final double paintExtent =
+          96.1 + MiGradientBlurProfile.edgeFeather;
       final List<MiTopBarBlurBand> bands = MiTopBar.headerBlurBands(
         MiTopBarPalette.light,
-        extent: 96.1,
+        extent: paintExtent,
         underSurface: false,
       );
       // 渐进阶梯（多段）；旧实现的「恒定 σ 一整段」回潮即红。
@@ -371,8 +374,8 @@ void main() {
       expect(tester.getRect(blurLayers.first).top, 0);
       expect(
         tester.getRect(blurLayers.last).bottom,
-        moreOrLessEquals(96.1, epsilon: 0.01),
-        reason: '羽化收尾落在盒底（旧口径是栏底硬切）',
+        moreOrLessEquals(paintExtent, epsilon: 0.01),
+        reason: '羽化收尾落在「盒底 + 14dp 底缘羽化」（旧口径是栏底硬切）',
       );
     });
 
@@ -394,7 +397,7 @@ void main() {
 
       List<MiTopBarBlurBand> bandsAt(double scale) => MiTopBar.headerBlurBands(
             MiTopBarPalette.light,
-            extent: 96.1,
+            extent: 96.1 + MiGradientBlurProfile.edgeFeather,
             underSurface: false,
             sigmaScale: scale,
           );

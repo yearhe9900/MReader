@@ -39,6 +39,7 @@
 //   ③ **「外观」组**：主题三态的第一个应用级入口（此前 `SettingsStore.setThemeMode`
 //      除测试外零调用者、应用级没有主题入口）。
 //   ④ **不给「能搜但搜不到」的错误预期**（原搜索占位已随旧顶栏移除，见文末）。
+import 'dart:async';
 import 'dart:io' show File, Platform;
 import 'dart:typed_data';
 
@@ -47,10 +48,14 @@ import 'package:flutter/material.dart';
 
 import '../ai/ai_client.dart';
 import '../ai/provider_store.dart';
+import '../reader/tts_settings_sheet.dart';
 import '../settings/settings_store.dart';
 import '../storage/reading_data_backup_service.dart';
 import '../theme/app_theme.dart';
 import '../tts/online_tts.dart';
+import '../tts/system_tts.dart';
+import '../tts/tts_engine.dart';
+import '../tts/tts_settings.dart';
 import 'about_page.dart';
 import 'ai_settings_page.dart';
 import 'content_constraints.dart';
@@ -68,8 +73,8 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiTopBarMetrics,
         MiViewport,
         showMiDialog;
+import 'mi_sheet.dart';
 import 'settings_kit.dart';
-import 'tts_settings_page.dart';
 
 /// 页面内容的左右留白（上游「我的」页口径：手机档 11.9、宽屏档 32）。
 ///
@@ -86,7 +91,9 @@ class SettingsPage extends StatefulWidget {
     required this.settings,
     required this.aiStore,
     required this.aiClient,
+    this.ttsSettings,
     this.onlineTts,
+    this.ttsEngine,
     this.backupService,
     this.onOpenStats,
   });
@@ -100,8 +107,16 @@ class SettingsPage extends StatefulWidget {
   /// AI 客户端（注入 AI 设置页的测试连接）。
   final AiClient aiClient;
 
-  /// 在线朗读配置（「朗读」组入口）；`null` = 未接线 → 该组隐藏。
+  /// 朗读设置存储（`TTS-04`/`TTS-05`）。`null` = 未接线 → 「朗读设置」行不渲染。
+  ///
+  /// 朗读设置是**全局偏好**（不分书），入口从阅读页「操作」菜单迁到「我的」。
+  final TtsSettingsStore? ttsSettings;
+
+  /// 在线 TTS 配置（`TTS-07`）；面板内「在线 TTS 配置」入口用。
   final OnlineTtsStore? onlineTts;
+
+  /// 朗读引擎（取系统音色列表）；`null` = 用 [SystemTts]（测试注入假引擎）。
+  final TtsEngine? ttsEngine;
 
   /// 阅读数据备份服务；`null` = 未接线 → 「数据」组隐藏。
   final ReadingDataBackupService? backupService;
@@ -116,6 +131,9 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  /// 系统音色查询用引擎（注入优先；惰性建，不参与朗读会话）。
+  late final TtsEngine _ttsEngine = widget.ttsEngine ?? SystemTts();
+
   /// 滚动位移 → 顶栏折叠的受控链（上游 `_MockPageShell` 同款）：
   /// [ScrollController] 喂 [ValueNotifier]，[MiTopBar] 只跟着这一层重建，
   /// 不整页 `setState`。
@@ -170,6 +188,40 @@ class _SettingsPageState extends State<SettingsPage> {
     // 弹层关闭 + 落盘期间本页可能已卸载（`mounted` 必查）。
     if (!mounted || picked == null || picked == current) return;
     await widget.settings.setThemeMode(picked);
+  }
+
+  /// 打开全局朗读设置（`TTS-04`/`TTS-05`；入口从阅读页迁到「我的」）。
+  ///
+  /// 音色列表问引擎（无实现平台回空列表 → 面板隐藏音色区，诚实降级）；
+  /// 设置只落盘，下次开读由阅读页按存储值应用（这里没有朗读会话）。
+  Future<void> _openTtsSettings() async {
+    final TtsSettingsStore? store = widget.ttsSettings;
+    if (store == null) return;
+    final List<TtsVoice> voices = await _ttsEngine.getVoices();
+    if (!mounted) return;
+    showMiSheet(
+      context: context,
+      title: '朗读设置',
+      builder: (BuildContext sheetContext, VoidCallback close) =>
+          TtsSettingsSheet(
+            settings: store.value,
+            voices: voices,
+            onChanged: _onTtsSettingsChanged,
+            onlineTts: widget.onlineTts,
+            aiStore: widget.aiStore,
+          ),
+    );
+  }
+
+  /// 朗读设置回传：逐项落盘（store 内部等值短路）。
+  void _onTtsSettingsChanged(TtsSettings next) {
+    final TtsSettingsStore? store = widget.ttsSettings;
+    if (store == null) return;
+    unawaited(store.setEngine(next.engine));
+    unawaited(store.setRate(next.rate));
+    unawaited(store.setFollowSystemRate(next.followSystemRate));
+    unawaited(store.setVoice(name: next.voiceName, locale: next.voiceLocale));
+    unawaited(store.setSleepMinutes(next.sleepMinutes));
   }
 
   @override
@@ -278,25 +330,19 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 「朗读」组：在线朗读配置 / 音频缓存管理（系统音色仍在阅读页设置）。
+  /// 「朗读」组（全局设置）：引擎 / 语速 / 音色 / 定时停止。
+  ///
+  /// `ttsSettings == null` = 未接线 → 本组整体隐藏（同款降级口径）。
   Widget _buildTtsGroup() {
-    final OnlineTtsStore? online = widget.onlineTts;
-    if (online == null) return const SizedBox.shrink();
+    if (widget.ttsSettings == null) return const SizedBox.shrink();
     return SettingsGroupCard(
       children: <Widget>[
         SettingsTile(
           icon: Icons.record_voice_over_outlined,
           accent: SettingsAccents.orange,
-          title: '在线朗读',
-          subtitle: '接口 / 音色 / 音频缓存',
-          onTap: () => Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(
-              builder: (_) => TtsSettingsPage(
-                store: online,
-                aiStore: widget.aiStore,
-              ),
-            ),
-          ),
+          title: '朗读设置',
+          subtitle: '引擎 / 语速 / 音色 / 定时停止',
+          onTap: _openTtsSettings,
         ),
       ],
     );

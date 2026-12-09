@@ -11,9 +11,8 @@
 //     （停止；dispose 也中止在途）/ 失败可重试 / 结果缓存（缓存 tag）；
 //   · `AI-09` ① 顶部范围行常驻（逐范围说明本次发什么）。
 //
-// 配置路由与摘要面板同款（`AI-01`：summarize 用途优先，回退 chat）。
-// `AI-09` ③ 的「最保守模式受限」按 PRD 原文是**问答专属**，本页与摘要面板
-// 同口径不拦截——范围行照常可见，发送范围由用户在范围行内自选。
+// 配置路由与摘要面板同款（`AI-01`：summarize 用途优先，回退 chat）；
+// 范围行照常可见，发送范围由用户在范围行内自选。
 //
 // 形制照 `_SummarySheet`：prepare → 自动发起（每范围一次）→ 流式 → 停止/重试。
 import 'package:flutter/material.dart';
@@ -24,12 +23,16 @@ import '../ai/provider_config.dart';
 import '../ai/provider_store.dart';
 import '../ai/summary_cache.dart';
 import '../model/chapter.dart';
+import 'content_kit.dart';
 import 'mi_like_ui/mi_like_ui.dart'
     show
+        MiButton,
+        MiButtonVariant,
         MiColors,
         MiDialog,
         MiDialogAction,
         MiDialogActionStyle,
+        MiTheme,
         MiThemeMode,
         MiTopBar,
         MiTopBarMetrics,
@@ -359,36 +362,31 @@ class _EntityPageState extends State<EntityPage> {
     );
   }
 
-  /// 范围切换行（二选；TextButton 形制与摘要面板模式行一致）。
+  /// 范围切换行（二选；mi_like 胶囊分段——`TextButton` 下划线文字钮退场）。
+  ///
+  /// 段标签带括号注解（「仅已读（1~N章）」），放宽段宽上限避免省略号截断；
+  /// 生成中禁切（回调内早退，同原 `onPressed: null` 口径）。
   Widget _buildRangeRow(ThemeData theme) {
-    Widget chip(EntityRange range, String label, Key key) {
-      final bool selected = range == _range;
-      return TextButton(
-        key: key,
-        style: TextButton.styleFrom(
-          foregroundColor: selected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.onSurfaceVariant,
-          visualDensity: VisualDensity.compact,
+    return MiSegmented<EntityRange>(
+      segments: <MiSegment<EntityRange>>[
+        MiSegment<EntityRange>(
+          key: const Key('entity-range-read'),
+          value: EntityRange.read,
+          label: '仅已读（1~${_readLast + 1}章）',
         ),
-        onPressed: _running ? null : () => _switchRange(range),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-            decoration: selected ? TextDecoration.underline : null,
-          ),
+        MiSegment<EntityRange>(
+          key: const Key('entity-range-full'),
+          value: EntityRange.full,
+          label: '全书（1~${widget.chapters.length}章）',
         ),
-      );
-    }
-
-    return Row(
-      children: <Widget>[
-        chip(EntityRange.read, '仅已读（1~${_readLast + 1}章）',
-            const Key('entity-range-read')),
-        chip(EntityRange.full, '全书（1~${widget.chapters.length}章）',
-            const Key('entity-range-full')),
       ],
+      value: _range,
+      onChanged: (EntityRange next) {
+        if (_running) return; // 生成中禁切（原 disabled 口径）。
+        _switchRange(next);
+      },
+      themeMode: MiTheme.modeOf(context),
+      maxItemWidth: 220,
     );
   }
 
@@ -473,10 +471,13 @@ class _EntityPageState extends State<EntityPage> {
   Widget _statusRow(ThemeData theme, String label) {
     return Row(
       children: <Widget>[
-        const SizedBox(
+        SizedBox(
           width: 16,
           height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: MiColors.accent,
+          ),
         ),
         const SizedBox(width: 8),
         Text(
@@ -547,18 +548,12 @@ class _EntityPageState extends State<EntityPage> {
               runSpacing: 0,
               children: <Widget>[
                 for (final int c in refs)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      minimumSize: Size.zero,
-                      foregroundColor: theme.colorScheme.primary,
-                    ),
+                  // 章节跳转：mi_like 胶囊文本钮（TextButton 退场）。
+                  MiButton(
+                    label: '第${c + 1}章',
+                    variant: MiButtonVariant.text,
+                    themeMode: MiTheme.modeOf(context),
                     onPressed: () => widget.onJump(c),
-                    child: Text(
-                      '第${c + 1}章',
-                      style: theme.textTheme.bodySmall,
-                    ),
                   ),
               ],
             ),
@@ -568,34 +563,45 @@ class _EntityPageState extends State<EntityPage> {
   }
 
   /// 操作行：停止 / 生成·重新生成 / 重试（按状态互斥出现）。
+  ///
+  /// mi_like 胶囊三形态（tonal / filled / text），Material `TextButton`
+  /// 退场；key 语义不变（测试按 key 定位）。
   Widget _buildActions(ThemeData theme) {
     return Row(
       children: <Widget>[
         if (_running)
-          TextButton.icon(
+          MiButton(
             key: const Key('entity-stop'),
+            label: '停止',
+            icon: const Icon(Icons.stop),
+            variant: MiButtonVariant.tonal,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _stop,
-            icon: const Icon(Icons.stop, size: 18),
-            label: const Text('停止'),
           ),
         if (!_running && _err == null && _canRetry)
-          TextButton.icon(
+          MiButton(
             key: const Key('entity-generate'),
+            label: _items.isEmpty ? '生成' : '重新生成',
+            icon: const Icon(Icons.refresh),
+            variant: MiButtonVariant.filled,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _items.isEmpty ? _start : _regenerate,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: Text(_items.isEmpty ? '生成' : '重新生成'),
           ),
         if (!_running && _err != null && _canRetry)
-          TextButton.icon(
+          MiButton(
             key: const Key('entity-retry'),
+            label: '重试',
+            icon: const Icon(Icons.replay),
+            variant: MiButtonVariant.tonal,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _start,
-            icon: const Icon(Icons.replay, size: 18),
-            label: const Text('重试'),
           ),
         const Spacer(),
-        TextButton(
+        MiButton(
+          label: '返回',
+          variant: MiButtonVariant.text,
+          themeMode: MiTheme.modeOf(context),
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('返回'),
         ),
       ],
     );

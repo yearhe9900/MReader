@@ -36,25 +36,38 @@ import '../settings/shelf_layout_store.dart';
 import '../stats/aggregator.dart';
 import '../stats/stats_service.dart';
 import 'content_constraints.dart';
+import 'content_kit.dart' show ContentStyles;
 import 'cover_picker.dart';
 import 'default_book_cover.dart';
 import 'glass_kit.dart';
 import 'mi_like_ui/mi_like_ui.dart'
     show
+        MiButton,
+        MiButtonPalette,
+        MiButtonSize,
+        MiButtonVariant,
         MiColors,
         MiDialog,
         MiDialogAction,
         MiDialogActionStyle,
         MiDialogItem,
         MiDialogLayout,
+        MiPressable,
         MiScrollBinder,
         MiSnackbar,
+        MiTheme,
         MiThemeMode,
         MiTopBar,
         MiTopBarMetrics,
         showMiDialog;
 import 'mi_sheet.dart';
 import 'stats/rank_list.dart' show BookStatsPage;
+import 'settings_kit.dart'
+    show
+        SettingsAccents,
+        SettingsGroupCard,
+        SettingsKitMetrics,
+        SettingsTile;
 
 /// 书籍详情页（`META-08`）。
 class BookDetailPage extends StatefulWidget {
@@ -455,18 +468,30 @@ class _BookDetailPageState extends State<BookDetailPage> {
 
   /// 分组入口（`P2-02`）：显示当前分组名 + 右箭头，点击弹选择层。
   ///
-  /// 内容层（`UI-04`）→ 普通不透明控件；`MaterialType.transparency` 只为提供
-  /// `InkWell` 所需的 Material 祖先（不画底色，玻璃库浮层同理）。
+  /// 内容层（`UI-04`）→ 普通不透明控件；点击反馈 = 设置行同款**按压
+  /// 高亮带**（[MiPressable] + 压色渐变，`InkWell` 水波纹退场）。
   Widget _buildGroupEntry(ThemeData theme) {
     final BookGroup? current =
         widget.shelfLayout.layout.groupOf(_record.bookId);
     return Align(
       alignment: Alignment.centerLeft,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: _busy ? null : () => unawaited(_editGroup()),
+      child: Semantics(
+        button: true,
+        child: MiPressable(
+          onPressed: _busy ? null : () => unawaited(_editGroup()),
+          mode: MiTheme.modeOf(context),
           borderRadius: BorderRadius.circular(6),
+          pressBuilder: (BuildContext _, bool pressed, Widget child) =>
+              AnimatedContainer(
+                duration: SettingsKitMetrics.pressDuration,
+                curve: Curves.easeOut,
+                decoration: BoxDecoration(
+                  color: pressed
+                      ? SettingsKitMetrics.pressFor(theme.brightness)
+                      : Colors.transparent,
+                ),
+                child: child,
+              ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: Row(
@@ -590,6 +615,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
     _groupNameCtrl?.dispose();
     final TextEditingController controller = TextEditingController();
     _groupNameCtrl = controller;
+    final MiThemeMode mode = MiTheme.modeOf(context);
 
     showMiSheet(
       context: context,
@@ -616,17 +642,23 @@ class _BookDetailPageState extends State<BookDetailPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
-                TextButton(
+                // 抽屉内动作按钮：mi_like 胶囊（text / filled 两形态），
+                // Material `TextButton` / `FilledButton` 退场。
+                MiButton(
+                  label: '取消',
+                  variant: MiButtonVariant.text,
+                  themeMode: mode,
                   onPressed: close,
-                  child: const Text('取消'),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
+                MiButton(
+                  label: '确定',
+                  variant: MiButtonVariant.filled,
+                  themeMode: mode,
                   onPressed: () {
                     close();
                     onConfirm(controller.text);
                   },
-                  child: const Text('确定'),
                 ),
               ],
             ),
@@ -681,7 +713,13 @@ class _BookDetailPageState extends State<BookDetailPage> {
                         ),
                       ),
                     ),
-                    const Divider(height: 1),
+                    // 分隔线取 mi 灰语言（前景墨 @8%，同弹框列表行配方），
+                    // 不再用 M3 `Divider` 默认 outlineVariant。
+                    Divider(
+                      height: 1,
+                      color: theme.colorScheme.onSurface
+                          .withValues(alpha: 0.08),
+                    ),
                     SafeArea(
                       top: false,
                       child: Padding(
@@ -782,7 +820,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
       const SizedBox(height: 16),
       _buildIntroSection(theme),
       const SizedBox(height: 8),
-      _buildStatsEntry(theme),
+      _buildStatsEntry(),
     ];
   }
 
@@ -792,6 +830,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
   Widget _buildCoverArea(ThemeData theme) {
     final CoverRef ref = _record.cover;
     final bool tappable = ref is StoredCover && !_editing;
+    final MiThemeMode mode = MiTheme.modeOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -815,15 +854,20 @@ class _BookDetailPageState extends State<BookDetailPage> {
             spacing: 8,
             runSpacing: 4,
             children: <Widget>[
-              OutlinedButton.icon(
+              // 编辑态动作钮：mi_like 胶囊 tonal 形态（OutlinedButton 退场）。
+              MiButton(
+                icon: const Icon(Icons.image_outlined),
+                label: '更换封面',
+                variant: MiButtonVariant.tonal,
+                themeMode: mode,
                 onPressed: _busy ? null : _pickCover,
-                icon: const Icon(Icons.image_outlined, size: 18),
-                label: const Text('更换封面'),
               ),
-              OutlinedButton.icon(
+              MiButton(
+                icon: const Icon(Icons.restore),
+                label: '恢复自动值',
+                variant: MiButtonVariant.tonal,
+                themeMode: mode,
                 onPressed: _busy ? null : _restoreAuto,
-                icon: const Icon(Icons.restore, size: 18),
-                label: const Text('恢复自动值'),
               ),
             ],
           ),
@@ -848,8 +892,11 @@ class _BookDetailPageState extends State<BookDetailPage> {
       );
     }
     if (_coverLoading) {
-      return const Center(
-        child: CircularProgressIndicator(strokeWidth: 2),
+      return Center(
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: MiColors.accent,
+        ),
       );
     }
     return _buildCoverPlaceholder();
@@ -928,50 +975,52 @@ class _BookDetailPageState extends State<BookDetailPage> {
   /// 简介文本区（内容层 → **不透明**；无简介显示占位而非空白，`META-08 ④`）。
   ///
   /// 编辑态换成多行 `TextField`（同一不透明底，仍属内容层、零玻璃）。
+  /// 卡片 = 设置分组卡同一容器（亮白 / 暗 #1E1E1E + Squircle 20，与
+  /// 「统计设置」等卡逐像素同源）；`cardFor` 本身是实色，`UI-04`
+  /// 「简介文本区一律不透明」由它承担。
   Widget _buildIntroSection(ThemeData theme) {
     final bool hasIntro = _record.intro.isNotEmpty;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      // 显式取完全不透明底色（`UI-04`：简介文本区一律不透明）。
-      color: OpaqueContentSurface.fullyOpaque(
-        theme.colorScheme.surfaceContainerHighest,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+    return SettingsGroupCard(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text('简介', style: theme.textTheme.titleSmall),
-              const SizedBox(width: 8),
-              if (!_editing) _OriginBadge(origin: _record.introOrigin),
+              Row(
+                children: <Widget>[
+                  Text('简介', style: ContentStyles.caption(theme)),
+                  const SizedBox(width: 8),
+                  if (!_editing) _OriginBadge(origin: _record.introOrigin),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_editing)
+                TextField(
+                  controller: _introCtrl,
+                  maxLines: 6,
+                  minLines: 4,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: '暂无简介',
+                    isDense: true,
+                  ),
+                  style: theme.textTheme.bodyMedium,
+                )
+              else
+                Text(
+                  hasIntro ? _record.intro : '暂无简介',
+                  style: hasIntro
+                      ? theme.textTheme.bodyMedium
+                      : theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.outline,
+                          fontStyle: FontStyle.italic,
+                        ),
+                ),
             ],
           ),
-          const SizedBox(height: 8),
-          if (_editing)
-            TextField(
-              controller: _introCtrl,
-              maxLines: 6,
-              minLines: 4,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: '暂无简介',
-                isDense: true,
-              ),
-              style: theme.textTheme.bodyMedium,
-            )
-          else
-            Text(
-              hasIntro ? _record.intro : '暂无简介',
-              style: hasIntro
-                  ? theme.textTheme.bodyMedium
-                  : theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.outline,
-                      fontStyle: FontStyle.italic,
-                    ),
-            ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -993,44 +1042,61 @@ class _BookDetailPageState extends State<BookDetailPage> {
   }
 
   /// 单书统计入口（复用 `BookStatsPage`，周期 = 全部）。
-  Widget _buildStatsEntry(ThemeData theme) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(
-        Icons.bar_chart_outlined,
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
-      title: const Text('单书统计'),
-      trailing: Icon(
-        Icons.chevron_right,
-        color: theme.colorScheme.outline,
-      ),
-      onTap: _openBookStats,
+  ///
+  /// 形制 = 设置分组卡 + 设置行（彩色图标块 + 主文案 + 前进箭头），与
+  /// 「我的」页行逐像素同源；Material `ListTile` 退场。
+  Widget _buildStatsEntry() {
+    return SettingsGroupCard(
+      children: <Widget>[
+        SettingsTile(
+          icon: Icons.bar_chart_outlined,
+          accent: SettingsAccents.blue,
+          title: '单书统计',
+          onTap: _openBookStats,
+        ),
+      ],
     );
   }
 
   /// 底部操作（`META-08`）：浏览态 = 移出书架 + 继续阅读；
   /// 编辑态（`META-09`）= 取消 + 保存（书名 / 作者为空时保存禁用 + 就地提示）。
   Widget _buildActions(ThemeData theme) {
+    final MiThemeMode mode = MiTheme.modeOf(context);
     if (_editing) {
       final bool canSave = _editError == null && !_busy;
       return Row(
         children: <Widget>[
           Expanded(
-            child: OutlinedButton(
+            child: MiButton(
+              label: '取消',
+              variant: MiButtonVariant.tonal,
+              size: MiButtonSize.large,
+              themeMode: mode,
               onPressed: _busy ? null : _exitEdit,
-              child: const Text('取消'),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: FilledButton(
+            child: MiButton(
+              variant: MiButtonVariant.filled,
+              size: MiButtonSize.large,
+              themeMode: mode,
               onPressed: canSave ? _saveEdits : null,
               child: _busy
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: MiButtonPalette.of(mode).filledLabel,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Text('保存'),
+                      ],
                     )
                   : const Text('保存'),
             ),
@@ -1041,24 +1107,33 @@ class _BookDetailPageState extends State<BookDetailPage> {
     return Row(
       children: <Widget>[
         Expanded(
-          child: OutlinedButton.icon(
-            onPressed: _removeFromShelf,
+          child: MiButton(
             icon: const Icon(Icons.remove_circle_outline),
-            label: const Text('移出书架'),
+            label: '移出书架',
+            variant: MiButtonVariant.tonal,
+            size: MiButtonSize.large,
+            themeMode: mode,
+            onPressed: _removeFromShelf,
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: FilledButton(
+          child: MiButton(
+            variant: MiButtonVariant.filled,
+            size: MiButtonSize.large,
+            themeMode: mode,
             onPressed: _continuing ? null : _continueReading,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (_continuing) ...<Widget>[
-                  const SizedBox(
+                  SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: MiButtonPalette.of(mode).filledLabel,
+                    ),
                   ),
                   const SizedBox(width: 8),
                 ],

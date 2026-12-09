@@ -1,4 +1,4 @@
-// AI Provider 配置持久化（PRD `AI-01` 多配置 + `AI-09` 全局开关 / 最保守模式）。
+// AI Provider 配置持久化（PRD `AI-01` 多配置 + `AI-09` 全局开关）。
 //
 // 设计约定（与 SettingsStore 同形制，勿改）：进程内共享实例 + 监听回调（页面
 // 订阅 / 退订，**禁** Provider/Riverpod）；实例在 `main()` 显式创建注入，不用
@@ -19,39 +19,29 @@ class AiPrefs {
   const AiPrefs({
     this.configs = const <AiProviderConfig>[],
     this.aiEnabled = defaultAiEnabled,
-    this.selectionOnly = defaultSelectionOnly,
   });
 
   /// AI 功能总开关默认值（`AI-09`：用户可全局关闭）。
   static const bool defaultAiEnabled = true;
-
-  /// 最保守模式默认值（`AI-09`：仅发送选中文本，默认开启）。
-  static const bool defaultSelectionOnly = true;
 
   final List<AiProviderConfig> configs;
 
   /// 全局开关：关闭后所有 AI 功能入口隐藏 / 不发请求。
   final bool aiEnabled;
 
-  /// 最保守模式：只允许把**选中文本**发送给 AI，不带整书 / 章节上下文。
-  final bool selectionOnly;
-
   AiPrefs copyWith({
     List<AiProviderConfig>? configs,
     bool? aiEnabled,
-    bool? selectionOnly,
   }) {
     return AiPrefs(
       configs: configs ?? this.configs,
       aiEnabled: aiEnabled ?? this.aiEnabled,
-      selectionOnly: selectionOnly ?? this.selectionOnly,
     );
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
         'configs': configs.map((AiProviderConfig c) => c.toJson()).toList(),
         'aiEnabled': aiEnabled,
-        'selectionOnly': selectionOnly,
       };
 
   /// 由持久化 JSON 还原；坏条目跳过、字段缺失回退默认。
@@ -74,9 +64,6 @@ class AiPrefs {
       aiEnabled: json['aiEnabled'] is bool
           ? json['aiEnabled'] as bool
           : defaultAiEnabled,
-      selectionOnly: json['selectionOnly'] is bool
-          ? json['selectionOnly'] as bool
-          : defaultSelectionOnly,
     );
   }
 }
@@ -164,14 +151,6 @@ class ProviderStore {
       return Future<void>.value();
     }
     return _update(_prefs.copyWith(aiEnabled: value));
-  }
-
-  /// 最保守模式（`AI-09`：仅发送选中文本）。
-  Future<void> setSelectionOnly(bool value) {
-    if (_prefs.selectionOnly == value) {
-      return Future<void>.value();
-    }
-    return _update(_prefs.copyWith(selectionOnly: value));
   }
 
   /// 订阅变更。

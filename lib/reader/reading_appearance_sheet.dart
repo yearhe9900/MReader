@@ -16,6 +16,7 @@
 import 'package:flutter/material.dart';
 
 import '../typography/reader_settings.dart';
+import '../ui/content_kit.dart';
 import '../ui/mi_like_ui/mi_like_ui.dart';
 import 'reading_background.dart';
 import 'reading_prefs.dart';
@@ -224,35 +225,32 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
         children: <Widget>[
           Text('字体', style: theme.textTheme.labelLarge),
           const SizedBox(height: 8),
-          // `TYP-07`：系统可用字体族选择（系统默认 / 衬线 / 无衬线）。
-          Wrap(
-            spacing: 8,
-            children: <Widget>[
-              ChoiceChip(
+          // `TYP-07`：系统可用字体族选择（系统默认 / 衬线 / 无衬线）；
+          // mi_like 胶囊分段（ChoiceChip 退场；段带测试 key）。
+          MiSegmented<String?>(
+            segments: <MiSegment<String?>>[
+              MiSegment<String?>(
                 key: const Key('font-default'),
-                label: const Text('系统默认'),
-                selected: _prefs.settings.fontFamily == null,
-                onSelected: (_) => _emit(_prefs.copyWith(
-                  settings: _settingsWith(fontFamily: null),
-                )),
+                value: null,
+                label: '系统默认',
               ),
-              ChoiceChip(
+              MiSegment<String?>(
                 key: const Key('font-serif'),
-                label: const Text('衬线'),
-                selected: _prefs.settings.fontFamily == 'serif',
-                onSelected: (_) => _emit(_prefs.copyWith(
-                  settings: _settingsWith(fontFamily: 'serif'),
-                )),
+                value: 'serif',
+                label: '衬线',
               ),
-              ChoiceChip(
+              MiSegment<String?>(
                 key: const Key('font-sans'),
-                label: const Text('无衬线'),
-                selected: _prefs.settings.fontFamily == 'sans-serif',
-                onSelected: (_) => _emit(_prefs.copyWith(
-                  settings: _settingsWith(fontFamily: 'sans-serif'),
-                )),
+                value: 'sans-serif',
+                label: '无衬线',
               ),
             ],
+            value: _prefs.settings.fontFamily,
+            onChanged: (String? family) => _emit(_prefs.copyWith(
+              settings: _settingsWith(fontFamily: family),
+            )),
+            themeMode: MiTheme.modeOf(context),
+            maxItemWidth: 120,
           ),
           const SizedBox(height: 16),
           Text('排版', style: theme.textTheme.labelLarge),
@@ -261,18 +259,21 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
           const SizedBox(height: 16),
           Text('翻页方式', style: theme.textTheme.labelLarge),
           const SizedBox(height: 8),
-          // 模式切换由用户可选（选型拍板①③）。
-          Wrap(
-            spacing: 8,
-            children: <Widget>[
-              for (final ReaderPageMode mode in ReaderPageMode.values)
-                ChoiceChip(
-                  key: Key('pageMode-${mode.name}'),
-                  label: Text(mode.label),
-                  selected: _prefs.pageMode == mode,
-                  onSelected: (_) => _emit(_prefs.copyWith(pageMode: mode)),
+          // 模式切换由用户可选（选型拍板①③）；mi_like 胶囊分段。
+          MiSegmented<ReaderPageMode>(
+            segments: <MiSegment<ReaderPageMode>>[
+              for (final ReaderPageMode pageMode in ReaderPageMode.values)
+                MiSegment<ReaderPageMode>(
+                  key: Key('pageMode-${pageMode.name}'),
+                  value: pageMode,
+                  label: pageMode.label,
                 ),
             ],
+            value: _prefs.pageMode,
+            onChanged: (ReaderPageMode next) =>
+                _emit(_prefs.copyWith(pageMode: next)),
+            themeMode: MiTheme.modeOf(context),
+            maxItemWidth: 120,
           ),
           const SizedBox(height: 16),
           Text('亮度', style: theme.textTheme.labelLarge),
@@ -280,7 +281,7 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
             children: <Widget>[
               const Icon(Icons.brightness_low, size: 20),
               Expanded(
-                child: Slider(
+                child: MiSlider(
                   key: const Key('brightness-slider'),
                   value: _prefs.brightness.clamp(
                     ReadingPrefs.minBrightness,
@@ -289,7 +290,7 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
                   min: ReadingPrefs.minBrightness,
                   max: ReadingPrefs.maxBrightness,
                   divisions: 16,
-                  label: '${(_prefs.brightness * 100).round()}%',
+                  themeMode: MiTheme.modeOf(context),
                   // 拖动中即回传：`TYP-08` ①「亮度实时生效」。
                   onChanged: (double value) =>
                       _emit(_prefs.copyWith(brightness: value)),
@@ -301,21 +302,24 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
           const SizedBox(height: 8),
           Text('背景色', style: theme.textTheme.labelLarge),
           const SizedBox(height: 8),
-          // `TYP-08`：预设背景色（白 / 米黄 / 灰 / 纯黑）。
-          Wrap(
-            spacing: 8,
-            children: <Widget>[
+          // `TYP-08`：预设背景色（白 / 米黄 / 灰 / 纯黑）；胶囊带色点前导
+          // （mi_like 胶囊分段，ChoiceChip 退场）。
+          MiSegmented<ReaderBackground>(
+            segments: <MiSegment<ReaderBackground>>[
               for (final ReaderBackground background
                   in ReaderBackground.values)
-                ChoiceChip(
+                MiSegment<ReaderBackground>(
                   key: Key('background-${background.name}'),
-                  selected: _prefs.background == background,
+                  value: background,
+                  label: background.label,
                   avatar: CircleAvatar(backgroundColor: background.dayColor),
-                  label: Text(background.label),
-                  onSelected: (_) =>
-                      _emit(_prefs.copyWith(background: background)),
                 ),
             ],
+            value: _prefs.background,
+            onChanged: (ReaderBackground next) =>
+                _emit(_prefs.copyWith(background: next)),
+            themeMode: MiTheme.modeOf(context),
+            maxItemWidth: 100,
           ),
         ],
       ),

@@ -36,9 +36,9 @@ import 'package:flutter/services.dart';
 
 import '../ai/ai_client.dart';
 import '../ai/provider_store.dart';
+import '../ai/chat_history.dart';
 import '../ai/rag.dart';
 import '../ai/summary_cache.dart';
-import '../ai/vocab_store.dart';
 import '../diagnostics/open_trace.dart';
 import '../diagnostics/perf_log.dart';
 import '../format/book_registry.dart';
@@ -55,7 +55,7 @@ import '../reader/progress_store.dart';
 import '../reader/reader_open_transition.dart';
 import '../reader/reader_page.dart';
 import '../reader/reading_prefs_store.dart';
-import '../reader/reading_progress.dart';
+import '../settings/settings_store.dart';
 import '../settings/shelf_layout_store.dart';
 import '../settings/shelf_prefs_store.dart';
 import '../stats/stats_service.dart';
@@ -68,6 +68,9 @@ import 'glass_nav_host.dart' show navThemeModeOf;
 import 'mi_sheet.dart';
 import 'mi_like_ui/mi_like_ui.dart'
     show
+        MiButton,
+        MiButtonSize,
+        MiButtonVariant,
         MiColors,
         MiDialog,
         MiDialogAction,
@@ -75,6 +78,7 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiDialogItem,
         MiDialogLayout,
         MiFilterCache,
+        MiGradientBlurProfile,
         MiPillItemWidth,
         MiPillTabBar,
         MiPillTabMetrics,
@@ -82,6 +86,7 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiSearchCancelButton,
         MiSearchCancelMetrics,
         MiSnackbar,
+        MiTheme,
         MiThemeMode,
         MiTopBar,
         MiTopBarBlurBand,
@@ -136,13 +141,14 @@ class ShelfPage extends StatefulWidget {
     this.statsService,
     this.aiStore,
     this.aiClient,
-    this.vocabStore,
     this.summaryCache,
     this.ragStore,
+    this.aiChatHistory,
     this.ttsSettings,
     this.onlineTts,
     this.bookmarkStore,
     this.readingPrefsStore,
+    this.settings,
     this.onSearchActiveChanged,
   });
 
@@ -164,17 +170,18 @@ class ShelfPage extends StatefulWidget {
   /// 统计服务（`STAT-01` 采集落库）透传阅读页；`null` = 未接线 → 阅读页不采集。
   final StatsService? statsService;
 
-  /// AI 配置 / 客户端 / 生词本（划词翻译释义，`AI-02`/`AI-03`）透传阅读页；
-  /// 任一为 null → 阅读页划词整体禁用（同款降级口径）。
+  /// AI 配置 / 客户端透传阅读页（摘要 / 问答 / 人物梳理）；`null` = AI 入口隐藏。
   final ProviderStore? aiStore;
   final AiClient? aiClient;
-  final VocabStore? vocabStore;
 
   /// 摘要缓存（阅读页 `AI-04`/`AI-05`）；删书连带清理；`null` = 摘要入口隐藏。
   final SummaryCache? summaryCache;
 
   /// 问答索引存储（阅读页 `AI-06`）；删书连带清理；`null` = 问答入口隐藏。
   final RagIndexStore? ragStore;
+
+  /// AI 对话历史（阅读页；按书持久化）。`null` = 未接线：只保留页内会话。
+  final AiChatHistoryStore? aiChatHistory;
 
   /// 朗读设置存储（阅读页 `TTS-04`/`TTS-05`）；`null` = 朗读设置入口隐藏。
   final TtsSettingsStore? ttsSettings;
@@ -187,6 +194,10 @@ class ShelfPage extends StatefulWidget {
 
   /// 阅读偏好存储（透传阅读页）。
   final ReadingPrefsStore? readingPrefsStore;
+
+  /// 应用设置（主题三态；透传阅读页——底部「夜间」快捷键写回同一实例）。
+  /// `null` = 未接线（测试）：阅读页退回本地档位。
+  final SettingsStore? settings;
 
   /// 搜索态进出通知（上游分类页 `onSearchActiveChanged` 同款）：壳层据此
   /// **卸掉浮动底栏 / 侧栏**——搜索态照参考素材是「整屏无 App 级导航」。
@@ -568,9 +579,9 @@ class ShelfPageState extends State<ShelfPage>
         repository: widget.repository,
         progressStore: widget.progressStore,
         bookmarkStore: widget.bookmarkStore,
-        vocabStore: widget.vocabStore,
         summaryCache: widget.summaryCache,
         ragStore: widget.ragStore,
+        aiChatHistory: widget.aiChatHistory,
         statsService: widget.statsService,
         shelfLayout: widget.shelfLayout,
       );
@@ -690,16 +701,7 @@ class ShelfPageState extends State<ShelfPage>
         _books.indexWhere((BookRecord b) => b.bookId == bookmark.bookId);
     if (i < 0) return;
     final BookRecord record = _books[i];
-    await _openBook(
-      record,
-      initialProgress: ReadingProgress(
-        bookId: record.bookId,
-        chapterHref: bookmark.chapterHref,
-        chapterIndex: bookmark.chapterIndex,
-        chapterPos: bookmark.chapterPos,
-        updatedAt: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
+    await _openBook(record, at: bookmark);
   }
 
   /// 弹框选定后的动作派发（[BookCard.onLongPress] 已随弹框关闭而复位，
@@ -746,6 +748,13 @@ class ShelfPageState extends State<ShelfPage>
     if (mounted) unawaited(_loadBooks());
   }
 
+  /// 打开一本书（**对外唯一开书入口**，笔记页也走这里——不复制开书管道）。
+  ///
+  /// [at] 非空时阅读页开书即以该书签位置为目标（笔记页「回原文」），`null` =
+  /// 按上次进度恢复。守卫 / 转场 / 书源复用池与书架点卡完全同一条链。
+  Future<void> openReader(BookRecord record, {Bookmark? at}) =>
+      _openBook(record, at: at);
+
   /// 打开一本书：**立即** push 阅读页（骨架屏先上屏），读字节 / 建源的准备改在
   /// 阅读页骨架屏期间进行（[ReaderPage.sourceFuture]）——点下即见纸张滑入，
   /// 不再在书卡上转圈等准备（「点击即开书」）。
@@ -756,7 +765,7 @@ class ShelfPageState extends State<ShelfPage>
   Future<void> _openBook(
     BookRecord record, {
     void Function(PageRoute<void> route)? onPushed,
-    ReadingProgress? initialProgress,
+    Bookmark? at,
   }) async {
     if (_opening) return; // 防连点重复开书（覆盖到关书为止）
     _opening = true;
@@ -783,19 +792,20 @@ class ShelfPageState extends State<ShelfPage>
       builder: (_) => ReaderPage(
         sourceFuture: sourceFuture,
         record: record,
-        initialProgress: initialProgress,
         progressStore: widget.progressStore,
         repository: widget.repository,
         statsService: widget.statsService,
         aiStore: widget.aiStore,
         aiClient: widget.aiClient,
-        vocabStore: widget.vocabStore,
         summaryCache: widget.summaryCache,
         ragStore: widget.ragStore,
+        aiChatHistory: widget.aiChatHistory,
         ttsSettings: widget.ttsSettings,
         onlineTts: widget.onlineTts,
         bookmarkStore: widget.bookmarkStore,
         readingPrefsStore: widget.readingPrefsStore,
+        settings: widget.settings,
+        initialBookmark: at,
         openTrace: trace,
         coverStore: widget.coverStore, // 骨架幕布显示本书封面（`_CoverSkeleton`）
       ),
@@ -896,7 +906,11 @@ class ShelfPageState extends State<ShelfPage>
         child: _searching
             ? _buildSearchArea(theme, topInset)
             : _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? Center(
+                    child: CircularProgressIndicator(
+                      color: MiColors.accent,
+                    ),
+                  )
                 : _books.isEmpty
                     ? _buildEmptyState(theme)
                     : Column(
@@ -1084,10 +1098,13 @@ class ShelfPageState extends State<ShelfPage>
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      const SizedBox(
+                      SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: MiColors.accent,
+                        ),
                       ),
                       const SizedBox(width: 6),
                       Text(
@@ -1375,9 +1392,12 @@ class ShelfPageState extends State<ShelfPage>
               ),
             ),
             const SizedBox(height: 16),
-            OutlinedButton(
+            // 空态动作钮：mi_like 胶囊 tonal 形态（OutlinedButton 退场）。
+            MiButton(
+              label: '查看全部',
+              variant: MiButtonVariant.tonal,
+              themeMode: MiTheme.modeOf(context),
               onPressed: () => unawaited(widget.shelfPrefs.setGroup(null)),
-              child: const Text('查看全部'),
             ),
           ],
         ),
@@ -1411,10 +1431,14 @@ class ShelfPageState extends State<ShelfPage>
               ),
             ),
             const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: pickAndImport,
+            // 空态主动作：mi_like 胶囊 filled 形态（FilledButton 退场）。
+            MiButton(
               icon: const Icon(Icons.folder_open),
-              label: const Text('导入书籍'),
+              label: '导入书籍',
+              variant: MiButtonVariant.filled,
+              size: MiButtonSize.large,
+              themeMode: MiTheme.modeOf(context),
+              onPressed: pickAndImport,
             ),
           ],
         ),
@@ -1457,11 +1481,14 @@ class ShelfPageState extends State<ShelfPage>
         // 内容；`IgnorePointer` 不吃手势，不影响点卡 / 长按。
         //
         // 只包模糊层：σ 换档时重建它是必要的，但不应连带网格与头部零件。
+        // 绘制盒 = 材质盒 + 底缘羽化 14dp（`MiGradientBlurProfile.edgeFeather`，
+        // 上游 Telegram iOS 26 配方）——羽化带纯绘制溢出、布局（网格 padding /
+        // 首行让位）不变，内容穿过头部底时读不出交界。
         Positioned(
           top: 0,
           left: 0,
           right: 0,
-          height: topInset + headerHeight,
+          height: topInset + headerHeight + MiGradientBlurProfile.edgeFeather,
           child: ValueListenableBuilder<double>(
             valueListenable: _headerSigma,
             builder: (BuildContext context, double sigmaScale, _) =>
@@ -1477,11 +1504,11 @@ class ShelfPageState extends State<ShelfPage>
     );
   }
 
-  /// 头部区磨砂：**头部区实测渐进曲线**（与上游 `81d2f86` 同源，
-  /// `MiHeaderBlurProfile`）—— 平台段 8.5dp 线性衰减、胶囊行底后羽化收尾，
+  /// 头部区磨砂：**头部区渐进曲线**（与上游 `81d2f86` 同源，
+  /// `MiHeaderBlurProfile`）—— 平台段 5.5dp 线性衰减、胶囊行底后羽化收尾，
   /// 铺满「状态栏 + 头部」、盒底归零（不再是旧的「恒定 σ + 栏底硬切」——
   /// 那出自 884×1920 低清素材，压缩软化下不可分辨渐变；1220×2656 原生素材
-  /// 逐深度 erf 拟合给出 7.6…9.0 / 3.2…4.4 / ≈0.4dp）。
+  /// erf 拟合原值 8.5dp（7.6…9.0 / 3.2…4.4 / ≈0.4dp），按参考图对照回调至 5.5dp，见 `MiHeaderBlurProfile`）。
   ///
   /// ⚠️ 本层是头部磨砂的**唯一**出处：2026-11-20 归因压测发现壳迁移 mi_like
   /// （`711fcaf`）叠进的 `MiTopBar(showBlur: true)` 第二栈与本层同曲线、同覆盖区
@@ -1489,7 +1516,10 @@ class ShelfPageState extends State<ShelfPage>
   /// 去重——每帧 18 趟全宽高斯回到 9 趟，光栅 p50 −17ms @2.1M px（桌面压测）。
   ///
   /// 分段定 σ 阶梯由 `MiTopBar.headerBlurBands` 给出（σ 已量化 0.05 档护
-  /// [MiFilterCache]）。
+  /// [MiFilterCache]）；extent 传「材质盒 + 底缘羽化 14dp」，与
+  /// `MiTopBar` 生产口径（`materialExtent + MiGradientBlurProfile.edgeFeather`）
+  /// 同源——上游 README：宿主自拼浮动头部想要同款羽化，同样在自己的盒高上
+  /// 加 14dp。
   ///
   /// ⚠️ 头部 widget 静止**不等于**磨砂静止：backdrop 是下面滚动的网格，每帧
   /// 都要重算这 9 段全宽 `BackdropFilter`。两处护栏缺一不可：
@@ -1504,7 +1534,8 @@ class ShelfPageState extends State<ShelfPage>
     MiThemeMode mode, {
     double sigmaScale = 1.0,
   }) {
-    final double extent = topInset + headerHeight;
+    final double extent =
+        topInset + headerHeight + MiGradientBlurProfile.edgeFeather;
     final List<MiTopBarBlurBand> bands = MiTopBar.headerBlurBands(
       MiTopBarPalette.of(mode),
       extent: extent,

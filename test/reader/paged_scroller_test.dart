@@ -14,7 +14,7 @@ import 'package:mreader/reader/pagination/page_breaker.dart';
 import 'package:mreader/reader/pagination/page_paginator.dart';
 import 'package:mreader/reader/pagination/page_renderer.dart';
 import 'package:mreader/reader/pagination/paged_scroller.dart';
-import 'package:mreader/reader/selection_overlay.dart';
+import 'package:mreader/reader/paragraph_probe.dart';
 
 import '../test_config.dart';
 

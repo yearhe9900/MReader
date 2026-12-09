@@ -1,5 +1,5 @@
-// `AI-06` ①②③ / `AI-08` ①② / `AI-09` ①③ / F5：跟书问答面板 widget 测试
-// （检索→范围行→流式答案+引用跳转、不发全书、零命中直答、最保守受限、失败重试）。
+// `AI-06` ①②③ / `AI-08` ①② / `AI-09` ① / F5：跟书问答面板 widget 测试
+// （检索→范围行→流式答案+引用跳转、不发全书、零命中直答、失败重试）。
 //
 // 测试口径同 `summary_sheet_test`：关档宿主、真异步 IO 统一 [settleReal] 推进、
 // mock OpenAI 端点本机 HttpServer。⚠️ 输入框聚焦后光标闪烁是周期定时器：
@@ -20,6 +20,8 @@ import 'package:mreader/settings/perf_prefs_store.dart';
 import 'package:mreader/ui/ask_panel.dart';
 import 'package:mreader/ui/glass_runtime.dart';
 import 'package:mreader/ui/glass_scope.dart';
+import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart'
+    show MiFloatingActionButton;
 
 import '../test_config.dart';
 
@@ -104,8 +106,6 @@ void main() {
     dir = Directory.systemTemp.createTempSync('mreader_ask_ui_');
     store = ProviderStore(dir, AiKeyVault(FileSecureStore(directory: dir)));
     await store.load();
-    // 最保守模式默认开启（`AI-09` ③）；本文件除「受限」用例外都按非受限口径测。
-    await store.setSelectionOnly(false);
     ragStore = RagIndexStore(); // 纯内存模式（面板测试不碰磁盘索引）
     client = AiClient();
     active = null;
@@ -216,7 +216,7 @@ void main() {
   bool submitReady(WidgetTester tester) {
     final Finder finder = find.byKey(const Key('ask-submit'));
     if (finder.evaluate().isEmpty) return false;
-    return tester.widget<IconButton>(finder).onPressed != null;
+    return tester.widget<MiFloatingActionButton>(finder).onPressed != null;
   }
 
   testWidgets('无配置：引导文案 + 范围行与输入框在场，不给「重试」',
@@ -225,7 +225,7 @@ void main() {
     openSheet();
     await tester.pumpAndSettle(); // 同步出错态、无 spinner → 可 settle
 
-    expect(find.text('AI 问答'), findsOneWidget);
+    expect(find.text('AI 阅读助手'), findsOneWidget);
     expect(
       find.text('尚未配置 AI 服务：请先在「设置 → AI 服务」中添加配置并勾选用途'),
       findsOneWidget,
@@ -238,8 +238,7 @@ void main() {
       find.text('本地 BM25 检索 Top-5 片段作答，不发送全书'),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('ask-restricted')), findsNothing);
-    expect(find.text('关闭'), findsOneWidget);
+    expect(find.byKey(const Key('ask-close')), findsOneWidget);
   });
 
   testWidgets('有配置无密钥：引导填密钥，仍不给「重试」', (tester) async {
@@ -315,6 +314,17 @@ void main() {
     expect(jumps.first.chapterIndex, 0);
     expect(jumps.first.offset, 0);
     expect(jumpQuery, '猫在哪里');
+
+    // keep-alive 连接的空闲定时器（15s）随 socket 关闭取消：手动关 server
+    // 再排空事件循环，否则 teardown 后仍有 pending timer。
+    await tester.runAsync(() async {
+      final HttpServer? s = active;
+      active = null;
+      if (s != null) {
+        await s.close(force: true);
+      }
+    });
+    await settleReal(tester);
   });
 
   testWidgets('`AI-06` ②：书内没有的信息 → 零请求直答「书中未提及」',
@@ -353,37 +363,6 @@ void main() {
     expect(calls, 0); // 零命中不发请求
     expect(find.text('复制'), findsOneWidget);
     expect(find.byKey(const Key('ask-citation-0')), findsNothing);
-  });
-
-  testWidgets('`AI-09` ③：最保守模式（selectionOnly）问答标注受限且不可发送',
-      (tester) async {
-    await addConfig(tester, baseUrl: 'http://127.0.0.1:9/v1');
-    await tester.runAsync(() => store.setSelectionOnly(true));
-
-    await tester.pumpWidget(buildHome());
-    openSheet();
-    await settleUntil(
-      tester,
-      done: () => find.byKey(const Key('ask-scope')).evaluate().isNotEmpty,
-    );
-
-    expect(
-      find.text(
-        '「仅发送选中文本」最保守模式下，跟书问答受限：检索片段属于章节上下文，不发送',
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<IconButton>(find.byKey(const Key('ask-submit')))
-          .onPressed,
-      isNull,
-    );
-    expect(
-      tester.widget<TextField>(find.byKey(const Key('ask-input'))).enabled,
-      isFalse,
-    );
-    expect(find.text('重试'), findsNothing);
   });
 
   testWidgets('`AI-08` ②：500 回显中文原因 + 「重试」再发起成功',

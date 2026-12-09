@@ -16,7 +16,9 @@ import '../ai/provider_store.dart';
 import '../tts/online_tts.dart';
 import '../tts/tts_engine.dart';
 import '../tts/tts_settings.dart';
+import '../ui/content_kit.dart';
 import '../ui/mi_like_ui/mi_like_ui.dart';
+import '../ui/settings_kit.dart';
 import '../ui/tts_settings_page.dart';
 
 /// 朗读设置面板（引擎 / 语速 / 音色 / 定时停止）。
@@ -85,9 +87,6 @@ class _TtsSettingsSheetState extends State<TtsSettingsSheet> {
     );
   }
 
-  /// 语速展示倍率（flutter_tts 0.5 = 系统正常速 = 1.0x）。
-  String _rateLabel(double rate) => '${(rate * 2).toStringAsFixed(1)}x';
-
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -107,36 +106,34 @@ class _TtsSettingsSheetState extends State<TtsSettingsSheet> {
             if (widget.onlineTts != null) ...<Widget>[
               Text('引擎', style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  ChoiceChip(
+              // mi_like 胶囊分段（ChoiceChip 退场；段带测试 key）。
+              MiSegmented<TtsEngineKind>(
+                segments: <MiSegment<TtsEngineKind>>[
+                  MiSegment<TtsEngineKind>(
                     key: const Key('tts-engine-system'),
-                    label: Text(TtsEngineKind.system.label),
-                    selected: _settings.engine == TtsEngineKind.system,
-                    onSelected: (_) => _emit(
-                      _settings.copyWith(engine: TtsEngineKind.system),
-                    ),
+                    value: TtsEngineKind.system,
+                    label: TtsEngineKind.system.label,
                   ),
-                  ChoiceChip(
+                  MiSegment<TtsEngineKind>(
                     key: const Key('tts-engine-online'),
-                    label: Text(TtsEngineKind.online.label),
-                    selected: _settings.engine == TtsEngineKind.online,
-                    onSelected: (_) => _emit(
-                      _settings.copyWith(engine: TtsEngineKind.online),
-                    ),
+                    value: TtsEngineKind.online,
+                    label: TtsEngineKind.online.label,
                   ),
                 ],
+                value: _settings.engine,
+                onChanged: (TtsEngineKind next) =>
+                    _emit(_settings.copyWith(engine: next)),
+                themeMode: MiTheme.modeOf(context),
+                maxItemWidth: 140,
               ),
-              ListTile(
+              // 配置入口：设置行（彩色图标块 + 主文案 + 副文 + 前进箭头），
+              // Material `ListTile` 退场。
+              SettingsTile(
                 key: const Key('tts-online-config'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                leading: const Icon(Icons.settings_input_component_outlined),
-                title: const Text('在线 TTS 配置'),
-                subtitle: const Text('URL 模板 / OpenAI 兼容、请求头与编码'),
-                trailing: const Icon(Icons.chevron_right),
+                icon: Icons.settings_input_component_outlined,
+                accent: SettingsAccents.blue,
+                title: '在线 TTS 配置',
+                subtitle: 'URL 模板 / OpenAI 兼容、请求头与编码',
                 onTap: _openOnlineConfig,
               ),
               const SizedBox(height: 8),
@@ -146,13 +143,13 @@ class _TtsSettingsSheetState extends State<TtsSettingsSheet> {
               children: <Widget>[
                 const Icon(Icons.slow_motion_video, size: 20),
                 Expanded(
-                  child: Slider(
+                  child: MiSlider(
                     key: const Key('tts-rate-slider'),
                     value: TtsSettings.clampRate(_settings.rate),
                     min: TtsSettings.minRate,
                     max: TtsSettings.maxRate,
                     divisions: 30,
-                    label: _rateLabel(_settings.rate),
+                    themeMode: MiTheme.modeOf(context),
                     // 跟随系统语速时禁用（`TTS-04` 开关语义）。
                     onChanged: _settings.followSystemRate
                         ? null
@@ -163,77 +160,79 @@ class _TtsSettingsSheetState extends State<TtsSettingsSheet> {
                 const Icon(Icons.speed, size: 20),
               ],
             ),
-            // 跟随系统语速（`TTS-04` 开关语义）：行 + MiSwitch（点开关即切）。
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      '跟随系统语速',
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                  ),
-                  MiSwitch(
-                    key: const Key('tts-follow-rate'),
-                    value: _settings.followSystemRate,
-                    onChanged: (bool value) =>
-                        _emit(_settings.copyWith(followSystemRate: value)),
-                  ),
-                ],
+            // 跟随系统语速（`TTS-04` 开关语义）：内容行 + `MiSwitch` 尾随
+            //（点开关或点整行都能切，同设置页「开关行」口径）。
+            ContentRow(
+              title: '跟随系统语速',
+              trailing: MiSwitch(
+                key: const Key('tts-follow-rate'),
+                value: _settings.followSystemRate,
+                onChanged: (bool value) =>
+                    _emit(_settings.copyWith(followSystemRate: value)),
               ),
+              onTap: () => _emit(_settings.copyWith(
+                followSystemRate: !_settings.followSystemRate,
+              )),
             ),
             // 音色（`TTS-04`②）：列表为空 = 平台无引擎查询面 → 不摆空区块。
             if (hasVoices) ...<Widget>[
               const SizedBox(height: 8),
               Text('音色', style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  ChoiceChip(
+              // mi_like 胶囊分段（ChoiceChip 退场；默认段带测试 key）。
+              MiSegmented<String?>(
+                segments: <MiSegment<String?>>[
+                  MiSegment<String?>(
                     key: const Key('tts-voice-default'),
-                    label: const Text('系统默认'),
-                    selected: _settings.voiceName == null,
-                    onSelected: (_) => _emitVoice(null),
+                    value: null,
+                    label: '系统默认',
                   ),
                   for (final TtsVoice voice in voices)
-                    ChoiceChip(
-                      label: Text(voice.name.isEmpty
-                          ? voice.locale
-                          : voice.name),
-                      selected: _settings.voiceName == voice.name,
-                      onSelected: (_) => _emitVoice(voice),
+                    MiSegment<String?>(
+                      value: voice.name,
+                      label: voice.name.isEmpty ? voice.locale : voice.name,
                     ),
                 ],
+                value: _settings.voiceName,
+                onChanged: (String? name) {
+                  if (name == null) {
+                    _emitVoice(null);
+                    return;
+                  }
+                  _emitVoice(voices.firstWhere(
+                    (TtsVoice v) => v.name == name,
+                    orElse: () => voices.first,
+                  ));
+                },
+                themeMode: MiTheme.modeOf(context),
+                maxItemWidth: 160,
               ),
             ],
             const SizedBox(height: 16),
             Text('定时停止', style: theme.textTheme.labelLarge),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: <Widget>[
-                ChoiceChip(
+            // mi_like 胶囊分段（ChoiceChip 退场；段多时自动换行）。
+            MiSegmented<int>(
+              segments: <MiSegment<int>>[
+                MiSegment<int>(
                   key: const Key('tts-sleep-off'),
-                  label: const Text('关闭'),
-                  selected: _settings.sleepMinutes == 0,
-                  onSelected: (_) =>
-                      _emit(_settings.copyWith(sleepMinutes: 0)),
+                  value: 0,
+                  label: '关闭',
                 ),
                 for (int m = TtsSettings.minSleepMinutes;
                     m <= TtsSettings.maxSleepMinutes;
                     m += TtsSettings.sleepStepMinutes)
-                  ChoiceChip(
+                  MiSegment<int>(
                     key: Key('tts-sleep-$m'),
-                    label: Text('$m 分钟'),
-                    selected: _settings.sleepMinutes == m,
-                    onSelected: (_) =>
-                        _emit(_settings.copyWith(sleepMinutes: m)),
+                    value: m,
+                    label: '$m 分钟',
                   ),
               ],
+              value: _settings.sleepMinutes,
+              onChanged: (int minutes) =>
+                  _emit(_settings.copyWith(sleepMinutes: minutes)),
+              themeMode: MiTheme.modeOf(context),
+              maxItemWidth: 120,
             ),
           ],
         ),

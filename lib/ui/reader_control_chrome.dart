@@ -76,7 +76,9 @@ class ReaderTopBar extends StatelessWidget {
               key: const Key('reader-top-back'),
               size: kReaderTopBarButtonSize,
               showShadow: false,
-              color: theme.colorScheme.surfaceContainerHighest,
+              // 圆钮底色取 mi 灰语言（设置行按压带同色），不再用 M3
+              // `surfaceContainerHighest`（靛蓝种子下偏薰衣草）。
+              color: MiSettingsPalette.pressFor(mode),
               themeMode: mode,
               onPressed: onBack,
               child: const Icon(Icons.arrow_back_ios_new, size: 17),

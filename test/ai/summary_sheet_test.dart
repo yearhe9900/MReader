@@ -2,8 +2,8 @@
 // 测试（长度档、缓存命中零请求、重新生成、逐章递进、中断续做只补缺章、回顾合并
 // 带「上次读到」、失败重试、范围行逐模式）。
 //
-// 测试口径同 `selection_ai_sheet_test`：关档宿主（`MaterialApp.builder` 形制）、
-// 真异步 IO 统一 [settleReal] 推进、mock OpenAI 端点本机 HttpServer。
+// 测试口径：关档宿主（`MaterialApp.builder` 形制）、真异步 IO 统一 [settleReal]
+// 推进、mock OpenAI 端点本机 HttpServer。
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,7 +24,7 @@ import 'package:mreader/ui/glass_scope.dart';
 
 import '../test_config.dart';
 
-/// 起一次性本地服务（与 `selection_ai_sheet_test` 同款）。
+/// 起一次性本地服务。
 Future<(String, HttpServer)> _serve(
   Future<void> Function(HttpRequest request) handler,
 ) async {
@@ -127,7 +127,7 @@ void main() {
     }
   });
 
-  /// 关档宿主（形制同 `selection_ai_sheet_test`）。
+  /// 关档宿主（`MaterialApp.builder` 形制）。
   Widget buildHome() => MaterialApp(
         builder: (BuildContext context, Widget? child) => Material(
           type: MaterialType.transparency,

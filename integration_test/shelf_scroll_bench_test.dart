@@ -70,6 +70,7 @@ import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart'
     show
         MiFilterCache,
         MiGlassNavItem,
+        MiGradientBlurProfile,
         MiPillTabBar,
         MiSearchBar,
         MiThemeMode,
@@ -568,9 +569,13 @@ Widget _gridScene(
                   top: 0,
                   left: 0,
                   right: 0,
-                  height: topInset + kShelfHeaderHeight,
+                  height: topInset +
+                      kShelfHeaderHeight +
+                      MiGradientBlurProfile.edgeFeather,
                   child: _replicaHeaderBlur(
-                    topInset + kShelfHeaderHeight,
+                    topInset +
+                        kShelfHeaderHeight +
+                        MiGradientBlurProfile.edgeFeather,
                     sigmaScale: headerBlurSigmaScale,
                   ),
                 ),

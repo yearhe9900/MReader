@@ -3,7 +3,7 @@
 // 分层：引擎只回答「一段话读完 / 被停掉 / 出错」三件事；推进策略（逐段、跨章、
 // 纯标点跳过）全部在 `tts_controller.dart`——策略层可脱离平台在测试里全量验证
 // （PRD §9.2 按段落粒度）。
-import '../reader/selection_overlay.dart' show plainParagraphText;
+import '../reader/paragraph_probe.dart' show plainParagraphText;
 
 /// 一次 [TtsEngine.speak] 的结局。
 enum TtsSpeakResult {

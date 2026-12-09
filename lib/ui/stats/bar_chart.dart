@@ -1,8 +1,10 @@
 // 周期柱状图卡片（`STAT-04`：周 / 月 / 年切换、当前周期高亮、
 // 下钻求和 = 柱高、切换无空白帧）。
 //
-// 形制（`UI-04` 红线）：实心 `Material` 圆角卡片（同 `overview_card.dart`），
-// 柱体与轴标签用 [CustomPainter] 自绘（§15.4 不引图表包）。
+// 形制（`UI-04` 红线）：不透明 [SettingsGroupCard] 卡片（与设置卡同一容器
+// 实现，`content_kit.dart` 同批换装），柱体与轴标签用 [CustomPainter] 自绘
+// （§15.4 不引图表包）；周期切换是 mi_like 胶囊分段（[MiSegmented]，
+// Material `SegmentedButton` 退场），高亮色取 [MiColors.accent]。
 // 分段状态内含本 widget：切换即同步 `setState` 重算 → 同一帧出新柱，无空白帧。
 // 下钻回调把整根柱（区间 + 秒数）交给调用方——明细页用 [sessionsInRange]
 // 按**同一区间**过滤，「下钻求和 = 柱高」由共享谓词结构性保证。
@@ -10,6 +12,9 @@ import 'package:flutter/material.dart';
 
 import '../../stats/aggregator.dart';
 import '../../stats/reading_session.dart';
+import '../mi_like_ui/mi_like_ui.dart' show MiColors;
+import '../settings_kit.dart' show SettingsGroupCard;
+import '../content_kit.dart';
 
 /// 周期柱状图卡片（周 / 月 / 年三段；数据随父级重建即时刷新）。
 class PeriodBarChart extends StatefulWidget {
@@ -57,80 +62,79 @@ class PeriodBarChartState extends State<PeriodBarChart> {
     for (final PeriodBar b in bars) {
       total += b.seconds;
     }
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              children: <Widget>[
-                Text('阅读时长', style: caption),
-                const Spacer(),
-                SegmentedButton<StatsPeriod>(
-                  segments: const <ButtonSegment<StatsPeriod>>[
-                    ButtonSegment<StatsPeriod>(
-                      value: StatsPeriod.week,
-                      label: Text('周'),
-                    ),
-                    ButtonSegment<StatsPeriod>(
-                      value: StatsPeriod.month,
-                      label: Text('月'),
-                    ),
-                    ButtonSegment<StatsPeriod>(
-                      value: StatsPeriod.year,
-                      label: Text('年'),
-                    ),
-                  ],
-                  selected: <StatsPeriod>{_period},
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
+    return SettingsGroupCard(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Text('阅读时长', style: caption),
+                  const Spacer(),
+                  // 周期切换：mi_like 胶囊分段（同配方同语言，见
+                  // `content_kit.dart`）。
+                  MiSegmented<StatsPeriod>(
+                    segments: const <MiSegment<StatsPeriod>>[
+                      MiSegment<StatsPeriod>(
+                        value: StatsPeriod.week,
+                        label: '周',
+                      ),
+                      MiSegment<StatsPeriod>(
+                        value: StatsPeriod.month,
+                        label: '月',
+                      ),
+                      MiSegment<StatsPeriod>(
+                        value: StatsPeriod.year,
+                        label: '年',
+                      ),
+                    ],
+                    value: _period,
+                    onChanged: (StatsPeriod next) {
+                      setState(() => _period = next);
+                    },
                   ),
-                  onSelectionChanged: (Set<StatsPeriod> next) {
-                    setState(() => _period = next.first);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            // 区间 + 合计（周 / 月 / 年都由首末柱派生，口径唯一）。
-            Text(
-              '${bars.first.startDay} 至 ${bars.last.endDay}'
-              ' · 合计 ${formatReadingDuration(total)}',
-              style: caption,
-            ),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                final double width = constraints.maxWidth;
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: widget.onTapBar == null
-                      ? null
-                      : (TapUpDetails d) => _hitBar(width, d),
-                  child: SizedBox(
-                    height: 168,
-                    width: width,
-                    child: CustomPaint(
-                      key: const ValueKey<String>('period-chart-plot'),
-                      painter: _BarsPainter(
-                        bars: bars,
-                        period: _period,
-                        scheme: theme.colorScheme,
-                        labelStyle: caption,
+                ],
+              ),
+              const SizedBox(height: 8),
+              // 区间 + 合计（周 / 月 / 年都由首末柱派生，口径唯一）。
+              Text(
+                '${bars.first.startDay} 至 ${bars.last.endDay}'
+                ' · 合计 ${formatReadingDuration(total)}',
+                style: caption,
+              ),
+              const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final double width = constraints.maxWidth;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: widget.onTapBar == null
+                        ? null
+                        : (TapUpDetails d) => _hitBar(width, d),
+                    child: SizedBox(
+                      height: 168,
+                      width: width,
+                      child: CustomPaint(
+                        key: const ValueKey<String>('period-chart-plot'),
+                        painter: _BarsPainter(
+                          bars: bars,
+                          period: _period,
+                          accent: MiColors.accent,
+                          base: theme.colorScheme.onSurface
+                              .withValues(alpha: 0.12),
+                          labelStyle: caption,
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
-            ),
-          ],
+                  );
+                },
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 
@@ -151,18 +155,25 @@ class PeriodBarChartState extends State<PeriodBarChart> {
   }
 }
 
-/// 柱体 + 轴标签自绘（0 秒不绘制柱体；当前周期柱用主色高亮）。
+/// 柱体 + 轴标签自绘（0 秒不绘制柱体；当前周期柱用强调色高亮）。
 class _BarsPainter extends CustomPainter {
   _BarsPainter({
     required this.bars,
     required this.period,
-    required this.scheme,
+    required this.accent,
+    required this.base,
     required this.labelStyle,
   });
 
   final List<PeriodBar> bars;
   final StatsPeriod period;
-  final ColorScheme scheme;
+
+  /// 柱体强调色（[MiColors.accent]；当前周期满档、其余 @40%）。
+  final Color accent;
+
+  /// 基线色（前景墨 @12%）。
+  final Color base;
+
   final TextStyle labelStyle;
 
   /// 轴标签行高（柱区 = 总高 - 标签行）。
@@ -175,10 +186,10 @@ class _BarsPainter extends CustomPainter {
     }
     final double chartH = size.height - _labelRow;
     // 基线（所有柱坐落其上）。
-    final Paint base = Paint()
-      ..color = scheme.outlineVariant
+    final Paint baseLine = Paint()
+      ..color = base
       ..strokeWidth = 1;
-    canvas.drawLine(Offset(0, chartH), Offset(size.width, chartH), base);
+    canvas.drawLine(Offset(0, chartH), Offset(size.width, chartH), baseLine);
 
     final int maxSeconds =
         bars.fold<int>(0, (int m, PeriodBar b) => b.seconds > m ? b.seconds : m);
@@ -200,8 +211,8 @@ class _BarsPainter extends CustomPainter {
           r,
           Paint()
             ..color = bar.isCurrent
-                ? scheme.primary
-                : scheme.primary.withValues(alpha: 0.4),
+                ? accent
+                : accent.withValues(alpha: 0.4),
         );
       }
       if (_showLabel(bar, lastDay)) {
@@ -234,6 +245,7 @@ class _BarsPainter extends CustomPainter {
   bool shouldRepaint(_BarsPainter old) =>
       old.bars != bars ||
       old.period != period ||
-      old.scheme != scheme ||
+      old.accent != accent ||
+      old.base != base ||
       old.labelStyle != labelStyle;
 }

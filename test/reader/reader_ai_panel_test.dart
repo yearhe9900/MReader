@@ -1,16 +1,23 @@
-// 阅读页 AI 面板（`AI-04`~`AI-07` 分组收纳入口）的 widget 测试。
+// 阅读页底部「AI」入口的集成护栏。
 //
-// 改前 4 个 AI 入口平铺在 AppBar：搜索/书签/前情回顾/AI 摘要/AI 问答/人物与设定/
-// 外观/目录/全屏共 9 个 48dp 按钮超出手机屏宽，书名与副标题被挤没。
-// 收进面板后 AppBar 只剩 6 个按钮；本测试钉住「面板四行都在、回调一一对应、
-// 关闭后回到阅读页」，确保收纳没有丢功能。
+// 旧形态是「操作」菜单 → 四行 AI 功能列表；新口径（2026-12-07）：
+//   · 底部六格第 4 格直接是「AI」，不再有「操作」；
+//   · 点 AI 直接进对话栏（`showAskSheet` 的问答界面），摘要 / 人物 / 回顾
+//     收进对话空态的快捷建议（见 `test/ai/ask_panel_test.dart`）。
+//
+// 同时保留 §2.122 顶栏契约：顶栏只留返回 + 听书胶囊，页面入口全在底部六格。
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mreader/ai/ai_client.dart';
+import 'package:mreader/ai/chat_history.dart';
+import 'package:mreader/ai/provider_store.dart';
+import 'package:mreader/ai/rag.dart';
+import 'package:mreader/ai/secure_key_store.dart';
 import 'package:mreader/library/library_repository.dart';
+import 'package:mreader/platform/secure_store_io.dart';
 import 'package:mreader/reader/progress_store.dart';
-import 'package:mreader/reader/reader_ai_panel.dart';
 import 'package:mreader/reader/reader_page.dart';
 import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart';
 
@@ -20,108 +27,49 @@ import '../test_config.dart';
 void main() {
   capTestTimeout(); // 30s 超时兜底（见 test/test_config.dart）。
 
-  group('阅读页 AI 面板', () {
-    testWidgets('四行入口齐全，点任一行都关闭面板并回调',
-        (WidgetTester tester) async {
-      final List<String> tapped = <String>[];
+  late Directory tempDir;
+  late TestAppPaths paths;
+  late LibraryRepository repo;
+  late ProviderStore aiStore;
+  late RagIndexStore ragStore;
+  late AiClient aiClient;
+  late AiChatHistoryStore aiChatHistory;
 
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (BuildContext context) => Center(
-              child: ElevatedButton(
-                onPressed: () => showReaderAiPanel(
-                  context: context,
-                  onSummary: () => tapped.add('summary'),
-                  onAsk: () => tapped.add('ask'),
-                  onEntities: () => tapped.add('entities'),
-                  onRecap: () => tapped.add('recap'),
-                ),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ),
-      ));
-
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-
-      // 面板标题 + 四行（文案与 tooltip 一致）。
-      expect(find.text('AI 助手'), findsOneWidget);
-      for (final String label in <String>[
-        'AI 摘要',
-        'AI 问答',
-        '人物与设定',
-        '前情回顾',
-      ]) {
-        expect(find.text(label), findsOneWidget, reason: '缺入口：$label');
-      }
-
-      // Key 与 AppBar 一致（便于既有查找口径延续）。
-      expect(find.byKey(const Key('reader-summary')), findsOneWidget);
-      expect(find.byKey(const Key('reader-ask')), findsOneWidget);
-      expect(find.byKey(const Key('reader-entities')), findsOneWidget);
-      expect(find.byKey(const Key('reader-recap')), findsOneWidget);
-
-      // 点「AI 问答」→ 面板关闭 + 回调触发。
-      await tester.tap(find.byKey(const Key('reader-ask')));
-      await tester.pumpAndSettle();
-      expect(tapped, <String>['ask']);
-      expect(find.text('AI 助手'), findsNothing);
-    });
-
-    testWidgets('onRecap 为 null 时不渲染「前情回顾」行（AI-05 ② 会话内一次性）',
-        (WidgetTester tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (BuildContext context) => Center(
-              child: ElevatedButton(
-                onPressed: () => showReaderAiPanel(
-                  context: context,
-                  onSummary: () {},
-                  onAsk: () {},
-                  onEntities: () {},
-                ),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ),
-      ));
-
-      await tester.tap(find.text('open'));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('reader-recap')), findsNothing);
-      expect(find.text('前情回顾'), findsNothing);
-      // 其余三行不受影响。
-      expect(find.byKey(const Key('reader-summary')), findsOneWidget);
-      expect(find.byKey(const Key('reader-ask')), findsOneWidget);
-      expect(find.byKey(const Key('reader-entities')), findsOneWidget);
-    });
+  setUp(() async {
+    tempDir = Directory.systemTemp.createTempSync('mreader_ai_entry_');
+    paths = TestAppPaths(tempDir);
+    repo = fakeRepository(paths);
+    aiStore = ProviderStore(
+      tempDir,
+      AiKeyVault(FileSecureStore(directory: tempDir)),
+    );
+    await aiStore.load();
+    ragStore = RagIndexStore(); // 纯内存索引（入口测试不落盘）
+    aiClient = AiClient();
+    aiChatHistory = AiChatHistoryStore(tempDir);
   });
 
-  group('阅读页顶栏分组（AppBar）', () {
-    late Directory tempDir;
-    late TestAppPaths paths;
-    late LibraryRepository repo;
+  tearDown(() {
+    if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+  });
 
-    setUp(() {
-      tempDir = Directory.systemTemp.createTempSync('mreader_appbar_');
-      paths = TestAppPaths(tempDir);
-      repo = fakeRepository(paths);
-    });
+  Widget buildReader() => MaterialApp(
+        home: ReaderPage(
+          source: FakeBookSource(),
+          record: fakeRecord(),
+          progressStore: ProgressStore(paths),
+          repository: repo,
+          aiStore: aiStore,
+          aiClient: aiClient,
+          ragStore: ragStore,
+          aiChatHistory: aiChatHistory,
+        ),
+      );
 
-    tearDown(() {
-      if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
-      }
-    });
-
-    testWidgets('§2.122 顶栏只留胶囊导航；原顶栏入口全部在底部六格',
+  group('阅读页 AI 入口', () {
+    testWidgets('底部六格第 4 格是 AI（「操作」入口已移除）',
         (WidgetTester tester) async {
+      // 不注入 AI 依赖：入口仍占格，但降禁用态。
       await tester.pumpWidget(MaterialApp(
         home: ReaderPage(
           source: FakeBookSource(),
@@ -130,6 +78,89 @@ void main() {
           repository: repo,
         ),
       ));
+      await settle(tester);
+      await showChrome(tester); // 默认沉浸全屏：顶栏要主动唤出（TYP-09）
+
+      expect(find.byKey(const Key('reader-ai')), findsOneWidget);
+      expect(find.byKey(const Key('reader-more')), findsNothing);
+      expect(find.text('AI'), findsOneWidget);
+      expect(find.text('操作'), findsNothing);
+
+      // 未接线 AI 时降禁用态、但不从六格里摘掉。
+      expect(
+        tester
+            .widget<MiActionEntry>(find.byKey(const Key('reader-ai')))
+            .onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('点 AI 直接进对话栏（不是功能列表面板）',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(buildReader());
+      await settle(tester);
+      await showChrome(tester);
+
+      await tester.tap(find.byKey(const Key('reader-ai')));
+      await settle(tester, rounds: 20); // 读历史是真 IO
+      await tester.pumpAndSettle();
+
+      expect(find.text('AI 阅读助手'), findsOneWidget,
+          reason: 'AI 入口应直接打开对话界面');
+      expect(find.byKey(const Key('ask-input')), findsOneWidget);
+      expect(find.byKey(const Key('ask-context')), findsOneWidget);
+      expect(find.textContaining('书架书名'), findsWidgets,
+          reason: '上下文行应带上当前书名');
+      expect(find.byKey(const Key('ask-conversation')), findsNothing,
+          reason: '尚未提问时是空态，不渲染消息列表');
+      expect(find.byKey(const Key('reader-ai-panel')), findsNothing,
+          reason: '旧「操作」抽屉已下线');
+    });
+
+    testWidgets('打开时按书加载历史；新对话清空持久化',
+        (WidgetTester tester) async {
+      final String bookId = fakeRecord().bookId;
+      await tester.runAsync(() => aiChatHistory.save(bookId, <AiChatTurn>[
+            const AiChatTurn(
+              question: '上次的问题',
+              answer: '上次的回答',
+              snippets: <RagSnippet>[],
+            ),
+          ]));
+
+      await tester.pumpWidget(buildReader());
+      await settle(tester);
+      await showChrome(tester);
+      await tester.tap(find.byKey(const Key('reader-ai')));
+      await settle(tester, rounds: 20); // 读历史是真 IO
+      await tester.pumpAndSettle();
+
+      // 未配置 AI 会先弹引导框，关掉后继续验证历史区。
+      if (find.text('知道了').evaluate().isNotEmpty) {
+        await tester.tap(find.text('知道了'));
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.byKey(const Key('ask-conversation')), findsOneWidget);
+      expect(find.text('上次的问题'), findsOneWidget);
+      expect(find.text('上次的回答'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('ask-new-chat')));
+      await tester.pump();
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)));
+
+      expect(find.text('上次的问题'), findsNothing);
+      final List<AiChatTurn>? reloaded = await tester.runAsync(
+          () => AiChatHistoryStore(tempDir).load(bookId));
+      expect(reloaded, isEmpty);
+    });
+  });
+
+  group('阅读页顶栏分组（AppBar）', () {
+    testWidgets('§2.122 顶栏只留胶囊导航；原顶栏入口全部在底部六格',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(buildReader());
       await settle(tester);
       await showChrome(tester); // 默认沉浸全屏：顶栏要主动唤出（TYP-09）
 
@@ -153,7 +184,7 @@ void main() {
         'reader-bookmarks',
         'reader-appearance',
         'reader-toc',
-        'reader-more',
+        'reader-ai',
         'reader-night',
       ]) {
         expect(find.byKey(Key(key)), findsOneWidget, reason: '缺入口 $key');

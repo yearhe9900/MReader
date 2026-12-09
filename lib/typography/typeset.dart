@@ -12,6 +12,8 @@ import 'dart:typed_data';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../ui/mi_like_ui/mi_like_ui.dart' show MiColors;
+
 /// 首行缩进前缀：两个全角空格（U+3000），宽度恒 = 2 × 中文字宽。
 /// 渲染（`withFirstLineIndent`）与分页测量（`page_paginator.dart` 的 `project`）共用，保证行断一致。
 const String kFirstLineIndentPrefix = '\u3000\u3000';
@@ -23,10 +25,6 @@ String withFirstLineIndent(String text) => '$kFirstLineIndentPrefix$text';
 /// 搜索命中高亮底色（琥珀半透明；`CNT-06` 验收②「关键词高亮」）。半透明以适配
 /// 亮 / 暗主题与各背景色板（`TYP-08`），不覆盖文字颜色语义（粗体 / 链接下划线）。
 const Color kSearchHighlightColor = Color(0x66FFC107);
-
-/// 划词选区高亮底色（`AI-02`/`AI-03`）。与搜索高亮同范式：只叠 `backgroundColor`、
-/// 不改文字颜色语义；着色在搜索高亮**之后**应用（选中段底色以选区为准）。
-const Color kSelectionHighlightColor = Color(0x6642A5F5);
 
 /// 朗读段高亮底色（`TTS-01`/`TTS-02`）。绿色与搜索琥珀 / 选区蓝区分；
 /// 同款半透明、只叠底色不改文字颜色语义。
@@ -246,64 +244,6 @@ List<InlineSpan> highlightSpans(
   return any ? out : spans;
 }
 
-/// 对已解析的 span 列表做**选区**着色后处理（`AI-02`/`AI-03` 划词高亮）：按渲染文本
-/// 空间偏移 `[start, end)` 切分，命中片段叠 [color] 背景，原样式与
-/// [TextSpan.recognizer] 全保留（与 [highlightSpans] 同范式）；[WidgetSpan] 按 1 个
-/// 替换字符计入偏移、自身不切分；无交集返回原列表。着色在 span 内而非 overlay：
-/// 分页相邻页同段双实例被 ClipRect 裁切，翻页动画期 overlay 会与文字错位，
-/// span 内着色随页图层一起走，天然同步。
-List<InlineSpan> selectionSpans(
-  List<InlineSpan> spans,
-  int start,
-  int end, {
-  Color color = kSelectionHighlightColor,
-}) {
-  if (end <= start || start < 0) return spans;
-  final List<InlineSpan> out = <InlineSpan>[];
-  int cursor = 0;
-  bool any = false;
-  for (final InlineSpan span in spans) {
-    final String? text = span is TextSpan ? span.text : null;
-    if (text == null) {
-      out.add(span);
-      cursor += 1; // WidgetSpan 占 1 个替换字符（toPlainText 同口径）。
-      continue;
-    }
-    final int spanEnd = cursor + text.length;
-    if (spanEnd <= start || cursor >= end) {
-      out.add(span);
-      cursor = spanEnd;
-      continue;
-    }
-    any = true;
-    final TextSpan textSpan = span as TextSpan;
-    final int from = start > cursor ? start - cursor : 0;
-    final int to = end < spanEnd ? end - cursor : text.length;
-    if (from > 0) {
-      out.add(TextSpan(
-        text: text.substring(0, from),
-        style: textSpan.style,
-        recognizer: textSpan.recognizer,
-      ));
-    }
-    out.add(TextSpan(
-      text: text.substring(from, to),
-      style: (textSpan.style ?? const TextStyle())
-          .copyWith(backgroundColor: color),
-      recognizer: textSpan.recognizer,
-    ));
-    if (to < text.length) {
-      out.add(TextSpan(
-        text: text.substring(to),
-        style: textSpan.style,
-        recognizer: textSpan.recognizer,
-      ));
-    }
-    cursor = spanEnd;
-  }
-  return any ? out : spans;
-}
-
 /// 整段可点链接的段落 widget（`CNT-04b`）：管理 recognizer 生命周期——span 因输入
 /// 变化重建时，旧 recognizer 延后到帧结束再释放（当前帧渲染树仍可能引用旧 span 的
 /// recognizer，立即 dispose 会崩）；State.dispose 时释放当前批。输入不变的 rebuild
@@ -316,7 +256,6 @@ class InlineParagraph extends StatefulWidget {
     required this.resolveImage,
     this.onLinkTap,
     this.highlightQuery,
-    this.selection,
   });
 
   /// 含标记的段落文本（`section_extractor` 抽取产物）。
@@ -334,10 +273,6 @@ class InlineParagraph extends StatefulWidget {
   /// 搜索高亮关键词（`CNT-06` 验收②）：非空时命中片段叠高亮底色（[highlightSpans]
   /// 后处理，快路径与标记路径都覆盖）；`null` / 空串 = 不高亮。
   final String? highlightQuery;
-
-  /// 划词选区（`AI-02`/`AI-03`）：渲染文本空间 `[start, end)` 非空时该段对应片段叠
-  /// 选区底色（[selectionSpans] 后处理，在搜索高亮**之后**）；`null` = 无选区。
-  final ({int start, int end})? selection;
 
   @override
   State<InlineParagraph> createState() => _InlineParagraphState();
@@ -359,8 +294,7 @@ class _InlineParagraphState extends State<InlineParagraph> {
     if (oldWidget.text != widget.text ||
         oldWidget.style != widget.style ||
         oldWidget.onLinkTap != widget.onLinkTap ||
-        oldWidget.highlightQuery != widget.highlightQuery ||
-        oldWidget.selection != widget.selection) {
+        oldWidget.highlightQuery != widget.highlightQuery) {
       final List<TapGestureRecognizer> stale = _recognizers;
       _buildSpans();
       // 旧批延后到帧结束释放：当前帧渲染树仍引用旧 span 的 recognizer。
@@ -385,11 +319,6 @@ class _InlineParagraphState extends State<InlineParagraph> {
     final String? query = widget.highlightQuery;
     if (query != null && query.isNotEmpty) {
       spans = highlightSpans(spans, query);
-    }
-    // `AI-02`/`AI-03`：选区着色在搜索高亮之后（选中段底色以选区为准）。
-    final ({int start, int end})? selection = widget.selection;
-    if (selection != null && selection.end > selection.start) {
-      spans = selectionSpans(spans, selection.start, selection.end);
     }
     _spans = spans;
     _recognizers = sink;
@@ -457,12 +386,15 @@ class _InlineImageState extends State<_InlineImage> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const SizedBox(
+      return SizedBox(
         width: 48,
         height: 48,
         child: Padding(
-          padding: EdgeInsets.all(12),
-          child: CircularProgressIndicator(strokeWidth: 2),
+          padding: const EdgeInsets.all(12),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: MiColors.accent,
+          ),
         ),
       );
     }

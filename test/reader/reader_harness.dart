@@ -185,8 +185,8 @@ LibraryRepository fakeRepository(AppPaths paths) =>
 ///
 /// 因此凡是要点 chrome 上的按钮（听书 `reader-control-tts` 在**顶栏胶囊右侧**；
 /// 目录 `reader-toc` / 书签 `reader-bookmarks` / 外观 `reader-appearance` /
-/// 操作 `reader-more` / 查找 `reader-search` / 日间夜间 `reader-night` 在**底部
-/// 六格**；AI `reader-ai-panel` 在「操作」抽屉里）的用例，**必须先调本函数**，
+/// 操作 `reader-ai` / 查找 `reader-search` / 日间夜间 `reader-night` 在**底部
+/// 六格**；AI 对话 / 摘要 / 人物 / 回顾都从 `reader-ai` 进入）的用例，**必须先调本函数**，
 /// 否则按钮不在树上。
 ///
 /// 走**常驻状态行**（`reader-chrome-toggle-status`）而不是点正文：图片页（CBZ/PDF）

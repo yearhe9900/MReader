@@ -49,6 +49,7 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiSquircleShadowPainter,
         MiThemeMode,
         MiTypography;
+import 'settings_kit.dart' show SettingsKitMetrics;
 import 'shelf_geometry.dart';
 
 /// **浅色主题**下的封面投影（= anx 原样；深色见 [bookCoverShadowOf]）：
@@ -374,10 +375,16 @@ class _BookCardState extends State<BookCard> {
       );
     }
     if (_loadingThumb) {
-      // 不透明底板：见方法头注最后一条。
+      // 不透明底板：见方法头注最后一条；底色取 mi 卡面（亮白 / 暗 #1E1E1E），
+      // 不再用 M3 `surfaceContainerHighest`；进度圈统一强调蓝。
       return ColoredBox(
-        color: theme.colorScheme.surfaceContainerHighest,
-        child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        color: SettingsKitMetrics.cardFor(theme.brightness),
+        child: Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: MiColors.accent,
+          ),
+        ),
       );
     }
     return _buildPlaceholder();

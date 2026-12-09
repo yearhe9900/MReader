@@ -9,7 +9,9 @@ import 'package:mreader/ai/provider_store.dart';
 import 'package:mreader/ai/secure_key_store.dart';
 import 'package:mreader/platform/secure_store_io.dart';
 import 'package:mreader/ui/ai_settings_page.dart';
-import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart' show MiSwitch;
+import 'package:mreader/ui/content_kit.dart' show ContentRow;
+import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart'
+    show MiCheckbox, MiSwitch;
 
 import '../test_config.dart';
 
@@ -27,8 +29,7 @@ void main() {
     client = AiClient();
   });
 
-  tearDown(() async {
-    await client.close();
+  tearDown(() {
     if (dir.existsSync()) {
       dir.deleteSync(recursive: true);
     }
@@ -53,18 +54,16 @@ void main() {
   Widget buildApp() =>
       MaterialApp(home: AiSettingsPage(store: store, client: client));
 
-  testWidgets('`AI-09`：启用 / 最保守两开关在场，默认全开', (tester) async {
+  testWidgets('`AI-09`：启用开关在场，默认开启', (tester) async {
     tall(tester);
     await tester.pumpWidget(buildApp());
 
     // [MiTopBar] 大 / 紧凑两段式标题同文案（恒 2 个，同 settings 口径）。
     expect(find.text('AI 设置'), findsNWidgets(2));
     expect(find.text('启用 AI 功能'), findsOneWidget);
-    expect(find.text('最保守模式'), findsOneWidget);
-    expect(find.text('仅发送选中的文本，不携带章节或整书内容'), findsOneWidget);
+    expect(find.text('最保守模式'), findsNothing);
     expect(store.prefs.aiEnabled, isTrue);
-    expect(store.prefs.selectionOnly, isTrue);
-    expect(find.byType(MiSwitch), findsNWidgets(2));
+    expect(find.byType(MiSwitch), findsOneWidget);
   });
 
   testWidgets('点开关行切换全局开关（写入 store）', (tester) async {
@@ -131,11 +130,17 @@ void main() {
     // 已存密钥不回显，只给「留空保持」提示（`DATA-02`：不把 key 铺在界面上）。
     expect(find.textContaining('已保存密钥'), findsOneWidget);
     expect(find.text('sk-stored'), findsNothing);
-    // 用途 chips 预勾。
+    // 用途行预勾（多选行 = 内容行 + `MiCheckbox` 尾随，FilterChip 已退场）。
     expect(
-      tester.widget<FilterChip>(
-        find.ancestor(of: find.text('对话'), matching: find.byType(FilterChip)),
-      ).selected,
+      tester.widget<MiCheckbox>(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('对话'),
+            matching: find.byType(ContentRow),
+          ),
+          matching: find.byType(MiCheckbox),
+        ),
+      ).value,
       isTrue,
     );
   });

@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 
 import '../model/chapter.dart';
+import '../ui/content_kit.dart';
 
 /// 目录列表（`MiBottomSheet` 的内容件）。
 ///
@@ -37,7 +38,8 @@ class TocSheet extends StatefulWidget {
 class _TocSheetState extends State<TocSheet> {
   /// 固定行高：一行目录项占用的像素高度。
   ///
-  /// 取 56（`ListTile` 单行默认高度）以保证内容不被 `itemExtent` 裁掉。
+  /// 取 56（内容行 [ContentRow] 单行最小高，同 `ListTile` 单行默认高度）
+  /// 以保证内容不被 `itemExtent` 裁掉。
   static const double _itemExtent = 56;
 
   /// 打开时当前章上方预留的空行数（便于看到上下文）。
@@ -72,19 +74,15 @@ class _TocSheetState extends State<TocSheet> {
             itemCount: widget.chapters.length,
             itemBuilder: (BuildContext context, int index) {
               final Chapter chapter = widget.chapters[index];
-              return ListTile(
+              // 目录行 = 内容行语言（Material `ListTile` 退场）：层级左缩进
+              // 只推文字列、按压高亮带仍满铺行宽；当前章以强调蓝墨标记
+              //（同 `ListTile.selected` 观感，走 mi 配色）。
+              return ContentRow(
+                title: chapter.title.isNotEmpty
+                    ? chapter.title
+                    : '第 ${index + 1} 节',
+                indent: (chapter.level * 16).toDouble(),
                 selected: index == widget.currentIndex,
-                contentPadding: EdgeInsets.only(
-                  left: (16 + chapter.level * 16).toDouble(),
-                  right: 16,
-                ),
-                title: Text(
-                  chapter.title.isNotEmpty
-                      ? chapter.title
-                      : '第 ${index + 1} 节',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
                 onTap: () => widget.onSelect(index),
               );
             },

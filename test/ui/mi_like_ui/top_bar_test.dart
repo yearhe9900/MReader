@@ -235,12 +235,18 @@ void main() {
       expect(_baselineArgOf(tester, _compact), closeTo(_compactBaseline, 0.01));
       expect(_opacityOf(tester, _compact), 0.0);
 
-      // 遮罩：满宽、只高 scrimHeight
+      // 遮罩：满宽、绘制高 = 材质盒 + 底缘羽化 14dp（布局盒不变）
       final scrim = tester.getRect(_scrimDark);
       expect(scrim.left, 0);
       expect(scrim.width, 393);
       expect(scrim.top, 0);
-      expect(scrim.height, closeTo(MiTopBarMetrics.scrimHeight, 0.01));
+      expect(
+        scrim.height,
+        closeTo(
+          MiTopBarMetrics.scrimHeight + MiGradientBlurProfile.edgeFeather,
+          0.01,
+        ),
+      );
 
       // 返回圆钮命中区：⌀44.1、左 11.9、垂心 76
       final hit = tester.getRect(_backHitArea);
@@ -610,19 +616,22 @@ void main() {
         );
       }
 
-      // 浅色叠色：页底色 #F3F3F3，α 顶部 0.650 → 122.4dp 归零
+      // 去实底（Telegram 配方）：亮 = 页底色 #F3F3F3 @0.860 起、深 = 黑
+      // @0.880 起，停点 0 / 52% / 80% / 100%，盒底归零、全段半透明
       final light = MiTopBarPalette.light.scrimGradient as LinearGradient;
-      expect(light.colors.first, const Color.fromRGBO(243, 243, 243, 0.650));
-      expect(
-        light.stops!.last,
-        closeTo(122.4 / MiTopBarMetrics.scrimHeight, 1e-5),
-      );
+      expect(light.colors.first, const Color.fromRGBO(243, 243, 243, 0.860));
+      expect(light.stops!, [0.0, 0.52, 0.80, 1.0]);
       expect(light.colors.last.a, 0.0);
 
-      // 深色叠色沿用既有实测（顶部不透明），未被本轮改动
       final dark = MiTopBarPalette.dark.scrimGradient as LinearGradient;
-      expect(dark.colors.first.a, 1.0);
-      expect(dark.stops!.last, 1.0);
+      expect(dark.colors.first.a, closeTo(0.880, 1e-9));
+      expect(dark.stops!, [0.0, 0.52, 0.80, 1.0]);
+      expect(dark.colors.last.a, 0.0);
+      expect(
+        dark.colors.first.a,
+        lessThan(1.0),
+        reason: '去实底：深色峰值绝不拉到 1.0（否则是死黑墙）',
+      );
     });
 
     testWidgets('磨砂层：每段一个定 σ 的 BackdropFilter，满宽、首尾相接', (tester) async {
@@ -631,8 +640,8 @@ void main() {
       await tester.pumpWidget(harness());
 
       // 忠实度关键：必须有 backdrop 模糊（上一版缺失的正是这层）。
-      // 深色配方顶部 0…63.6dp 的叠色是 α=1.000 纯黑，其下的模糊 100% 不可见
-      // → 渲染层跳过（见 MiTopBar.visibleBlurBands），故段数按「可见段」核。
+      // 去实底后深色与亮色一样全段半透明 → 一段都不能省，段数按
+      // visibleBlurBands（= 生产渲染口径，含 14dp 羽化）核。
       final bands = MiTopBar.visibleBlurBands(MiTopBarPalette.dark);
       final finder = blurLayers();
       expect(finder, findsNWidgets(bands.length));
@@ -654,12 +663,15 @@ void main() {
         expect(rect.height, closeTo(band.height, 0.01));
       }
 
-      // 深色：第一段从不透明叠色下沿开始，段间无缝隙；最后一段止于曲线尾部
-      // 折算到材质盒后的位置（σ=0.30 的尾段 < minVisibleBlurSigma，亚像素、
-      // 不绘制）—— 曲线按「119dp → 材质盒 128.9dp」等比拉伸
-      const tailScale = MiTopBarMetrics.scrimHeight / 119.0;
+      // 深色：去实底后第一段从栏顶开始（与亮色一致、无实心段可跳），
+      // 段间无缝隙；最后一段止于曲线尾部折算到绘制盒后的位置（σ=0.30 的
+      // 尾段 < minVisibleBlurSigma，亚像素、不绘制）—— 曲线按
+      // 「119dp → 绘制盒 = 材质盒 128.9 + 羽化 14dp」等比拉伸
+      const tailScale =
+          (MiTopBarMetrics.scrimHeight + MiGradientBlurProfile.edgeFeather) /
+              119.0;
       final rects = [for (var i = 0; i < bands.length; i++) tester.getRect(finder.at(i))];
-      expect(rects.first.top, closeTo(MiTopBarMetrics.scrimSolidBottom, 0.01));
+      expect(rects.first.top, closeTo(0, 0.01));
       expect(rects.last.bottom, closeTo(109.0 * tailScale, 0.01));
       for (var i = 1; i < rects.length; i++) {
         expect(rects[i].top, closeTo(rects[i - 1].bottom, 0.01));
@@ -862,11 +874,11 @@ void main() {
       expect(_scrimDark, findsOneWidget);
       expect(
         tester.getRect(_scrimDark).height,
-        closeTo(156.0, 0.01),
-        reason: '头部区形态的叠色铺满整条顶栏（否则搜索栏 / 胶囊四周会断层）',
+        closeTo(156.0 + MiGradientBlurProfile.edgeFeather, 0.01),
+        reason: '头部区形态的叠色铺满整条顶栏 + 14dp 羽化带（否则搜索栏 / 胶囊四周会断层）',
       );
 
-      // ③ 只开磨砂：有模糊、无压色；按头部区实测曲线铺满整条栏 156dp
+      // ③ 只开磨砂：有模糊、无压色；按头部区实测曲线铺满绘制高 156 + 14dp
       await tester.pumpWidget(harness(
         title: null,
         showBack: false,
@@ -876,19 +888,19 @@ void main() {
       ));
       final headerBands = MiTopBar.headerBlurBands(
         MiTopBarPalette.dark,
-        extent: 156.0,
+        extent: 156.0 + MiGradientBlurProfile.edgeFeather,
         underSurface: false,
       );
       expect(
         headerBands,
         hasLength(MiHeaderBlurProfile.bands.length),
-        reason: '头部区是渐进阶梯（平台 8.5dp → 羽化收尾），不是恒定一段',
+        reason: '头部区是渐进阶梯（平台 5.5dp → 羽化收尾），不是恒定一段',
       );
       expect(blurLayers(), findsNWidgets(headerBands.length));
       expect(tester.getRect(blurLayers().first).top, 0);
       expect(
         tester.getRect(blurLayers().last).bottom,
-        closeTo(156.0, 0.01),
+        closeTo(156.0 + MiGradientBlurProfile.edgeFeather, 0.01),
       );
       expect(_scrimDark, findsNothing);
       expect(
@@ -910,8 +922,8 @@ void main() {
 
       // 磨砂曲线**只服务「无头部区」形态**（纯标题 / 纯材质）：那档是内容区
       // 自己的顶部渐进模糊（无顶栏的「每日精选」页顶部照样糊、到 ~120dp
-      // 自然收尾），形状固定、范围按材质盒拉伸。头部区形态是另一条实测曲线，
-      // 见下面的 [MiTopBar.headerBlurBands]。
+      // 自然收尾），形状固定、范围按**绘制盒**（材质盒 + 14dp 底缘羽化）拉伸。
+      // 头部区形态是另一条实测曲线，见下面的 [MiTopBar.headerBlurBands]。
       //
       // 关掉叠色时上半段裸露，必须**从 0 开始糊**（实机踩过：跳过它栏顶一片清晰）
       final bare = MiTopBar.visibleBlurBands(
@@ -921,25 +933,28 @@ void main() {
       expect(bare.first.top, 0);
       expect(bare.first.sigma, MiTopBarPalette.blurSigma);
       expect(bare.last.sigma, lessThan(bare.first.sigma), reason: 'σ 沿 y 递减');
-      // 纯标题形态按材质盒 128.9 拉伸：曲线名义终点 119dp → 128.9，末段
-      // σ = 0.30 < minVisibleBlurSigma 已被剔除（亚像素、无视觉差），
-      // 所以**实际绘制的**下沿是 109 × 128.9 / 119
-      const k = MiTopBarMetrics.scrimHeight / 119.0;
+      // 纯标题形态按绘制盒 128.9 + 14 羽化 = 142.9 拉伸：曲线名义终点
+      // 119dp → 142.9，末段 σ = 0.30 < minVisibleBlurSigma 已被剔除
+      //（亚像素、无视觉差），所以**实际绘制的**下沿是 109 × 142.9 / 119
+      const k =
+          (MiTopBarMetrics.scrimHeight + MiGradientBlurProfile.edgeFeather) /
+              119.0;
       expect(bare.last.bottom, closeTo(109.0 * k, 0.01));
       expect(MiTopBarPalette.blurBands.last.bottom, closeTo(119.0, 0.01));
 
-      // 深色叠色 0…63.6dp 是 α=1 纯黑：有叠色时跳过这段省帧
+      // 去实底：深色叠色峰值 0.88、全段半透明 → 与亮色一样一段都不能省，
+      // 覆盖口径与裸曲线逐段一致（scrimOpaqueBottom = 0）
       final covered = MiTopBar.visibleBlurBands(MiTopBarPalette.dark);
       expect(
         covered.first.top,
         closeTo(MiTopBarPalette.dark.scrimOpaqueBottom, 0.01),
-        reason: '被不透明压色盖住的段不必算模糊（纯标题形态盒高不缩放）',
+        reason: '无实心段 → 模糊从栏顶开始',
       );
-      expect(covered.length, lessThan(bare.length));
+      expect(covered, hasLength(bare.length));
       expect(covered.last.bottom, closeTo(109.0 * k, 0.01));
 
-      // 头部区形态**不走这条曲线**：另一条实测曲线（平台段 8.5dp、线性
-      // 衰减、胶囊行底后羽化收尾；1220×2656 明暗双素材，见 [MiHeaderBlurProfile]）
+      // 头部区形态**不走这条曲线**：另一条渐进曲线（原始拟合后按参考图
+      // 对照回调至平台段 5.5dp；线性衰减、胶囊行底后羽化收尾）
       final tall = MiTopBar.headerBlurBands(
         MiTopBarPalette.dark,
         extent: 156.0,
@@ -954,8 +969,8 @@ void main() {
         expect(tall[i].sigma <= tall[i - 1].sigma, isTrue);
         expect(tall[i - 1].sigma / tall[i].sigma, lessThan(2.4));
       }
-      // 与实测锚点对齐：阶梯 σ 取段中点值，与线性模型
-      // σ(y) = 8.5·(158−y)/123 的偏差 ≤ 0.6dp（尾部圆整档）
+      // 阶梯 σ 取段中点值，与参考图回调后的线性模型
+      // σ(y) = 5.5·(158−y)/123 的偏差 ≤ 0.6dp（尾部圆整档）
       double sigmaAt(double y) {
         final k = 156.0 / MiHeaderBlurProfile.nominalExtent;
         for (final band in tall) {
@@ -965,7 +980,7 @@ void main() {
       }
 
       double linear(double y) =>
-          y <= 35 ? MiHeaderBlurProfile.sigma : 8.5 * (158 - y) / 123;
+          y <= 35 ? MiHeaderBlurProfile.sigma : 5.5 * (158 - y) / 123;
       for (final y in [20.0, 57.0, 85.0, 116.0, 140.0]) {
         expect(
           sigmaAt(y),
@@ -974,8 +989,8 @@ void main() {
         );
       }
 
-      // 深色叠色在头部区形态同样铺满整条栏：α=1 的实心段按盒高比例拉长，
-      // 落在里面的模糊段 100% 不可见 → 跳过（零视觉差异的省帧）
+      // 去实底：深色叠色在头部区形态同样全段半透明（scrimOpaqueBottom = 0）
+      // → 没有实心段可跳，覆盖口径 = 裸曲线
       final tallCovered = MiTopBar.headerBlurBands(
         MiTopBarPalette.dark,
         extent: 156.0,
@@ -985,14 +1000,17 @@ void main() {
       expect(tallCovered.first.top, closeTo(opaqueBottom, 0.01));
       expect(tallCovered.last.bottom, closeTo(156.0, 0.01));
       expect(
-        tallCovered.length,
-        lessThan(tall.length),
-        reason: '实心段之内的几段被省掉',
+        tallCovered,
+        hasLength(tall.length),
+        reason: '无实心段 → 一段都不省',
       );
 
-      // 纯标题形态的叠色仍到实测材质盒 128.9
+      // 纯标题形态的叠色铺到绘制盒底（材质盒 128.9 + 羽化 14dp）
       await tester.pumpWidget(harness(offset: 40));
-      expect(tester.getRect(_scrimDark).height, closeTo(128.9, 0.01));
+      expect(
+        tester.getRect(_scrimDark).height,
+        closeTo(128.9 + MiGradientBlurProfile.edgeFeather, 0.01),
+      );
     });
 
     testWidgets('header 插槽：高度取 preferredSize，左右同 headerInset', (tester) async {
@@ -1265,9 +1283,12 @@ void main() {
       expect(
         barBlurs(),
         findsNWidgets(
-          // 头部区渐进段（叠色在 → 实心段内已剔除）+ 搜索栏 1 层 +
-          // 胶囊条 1 层（合并裁切）
-          MiTopBar.headerBlurBands(MiTopBarPalette.dark, extent: 156.0).length +
+          // 头部区渐进段（去实底 → 全段可见，绘制高含 14dp 羽化）+ 搜索栏
+          // 1 层 + 胶囊条 1 层（合并裁切）
+          MiTopBar.headerBlurBands(
+            MiTopBarPalette.dark,
+            extent: 156.0 + MiGradientBlurProfile.edgeFeather,
+          ).length +
               2,
         ),
       );
@@ -1414,14 +1435,14 @@ void main() {
 
     test('headerBlurBands 已公开：宿主自拼头部可直接消费同一曲线', () {
       // `@visibleForTesting` 已移除 —— 编译期即验证公开性（生产代码合法）
-      // 用浅色配方（全段半透明 → 平台段不被实心段裁剪）验证平台段 σ=8.5
+      // 用浅色配方（全段半透明 → 平台段不被实心段裁剪）验证平台段 σ=5.5
       final bands = MiTopBar.headerBlurBands(
         MiTopBarPalette.light,
         extent: 200,
       );
       expect(bands, isNotEmpty);
-      // σ 量化 0.05 档 / 平台段 σ=8.5（MiHeaderBlurProfile）不因公开化改变
-      expect(bands.first.sigma, closeTo(8.5, 0.001));
+      // σ 量化 0.05 档 / 平台段 σ=5.5（MiHeaderBlurProfile）不因公开化改变
+      expect(bands.first.sigma, closeTo(5.5, 0.001));
     });
   });
 }

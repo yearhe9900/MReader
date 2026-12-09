@@ -43,7 +43,6 @@ void main() {
       _config('c1', useFor: const <AiUseCase>{AiUseCase.chat}),
     );
     await store.setAiEnabled(false);
-    await store.setSelectionOnly(false);
 
     final ProviderStore reloaded = newStore();
     await reloaded.load();
@@ -51,7 +50,6 @@ void main() {
     expect(reloaded.configs.first.id, 'c1');
     expect(reloaded.configs.first.useFor, <AiUseCase>{AiUseCase.chat});
     expect(reloaded.prefs.aiEnabled, isFalse);
-    expect(reloaded.prefs.selectionOnly, isFalse);
   });
 
   test('`DATA-02` ①：密钥不进配置 JSON（ai_providers.json 搜不到 key）', () async {
@@ -78,11 +76,11 @@ void main() {
       _config('chat1', useFor: const <AiUseCase>{AiUseCase.chat}),
     );
     await store.saveConfig(
-      _config('tr1', useFor: const <AiUseCase>{AiUseCase.translate}),
+      _config('sum1', useFor: const <AiUseCase>{AiUseCase.summarize}),
     );
     expect(store.configFor(AiUseCase.chat)?.id, 'chat1');
-    expect(store.configFor(AiUseCase.translate)?.id, 'tr1');
-    expect(store.configFor(AiUseCase.summarize), isNull);
+    expect(store.configFor(AiUseCase.summarize)?.id, 'sum1');
+    expect(store.configFor(AiUseCase.embed), isNull);
   });
 
   test('removeConfig：连带删除密钥（不留孤儿 key）', () async {
@@ -109,7 +107,7 @@ void main() {
           <String, Object?>{'id': 'broken'},
         ],
         'aiEnabled': true,
-        'selectionOnly': true,
+        'selectionOnly': true, // 旧版本残留字段：解析时忽略
       }),
     );
     final ProviderStore store = newStore();
@@ -118,11 +116,10 @@ void main() {
     expect(store.configs.first.id, 'ok');
   });
 
-  test('未配置文件 → 默认值（开关均开：可用 + 最保守）', () async {
+  test('未配置文件 → 默认值（AI 开关开）', () async {
     final ProviderStore store = newStore();
     await store.load();
     expect(store.prefs.aiEnabled, isTrue);
-    expect(store.prefs.selectionOnly, isTrue);
     expect(store.configs, isEmpty);
   });
 
@@ -136,7 +133,7 @@ void main() {
     await store.setAiEnabled(false); // 同值不触发
     expect(fired, 1);
     store.removeListener(() {});
-    await store.setSelectionOnly(false);
+    await store.setAiEnabled(true);
     expect(fired, 2);
   });
 

@@ -3,7 +3,9 @@
 // 过滤用 [sessionsInRange]——与柱聚合**同一谓词**（区间两端含 + since 过滤 +
 // `duration > 0`），求和天然与柱高一致。
 // 形制（`UI-04` 红线）：mi_like 壳（[MiTopBar] 顶栏 + Mi 页底色）承载
-// 不透明明细行；单日柱 → 会话行，年视图月柱 → 按天分组行。
+// 不透明明细行——按天分组进 [SettingsGroupCard] 卡片（组标题在卡外，
+// 与设置页同口径）、行 = [ContentRow]（`content_kit.dart` 换装批）；
+// 单日柱 → 会话行，年视图月柱 → 按天分组行。
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,6 +16,8 @@ import '../../stats/reading_session.dart';
 import '../home_shell.dart' show kShellBottomInset;
 import '../mi_like_ui/mi_like_ui.dart'
     show MiColors, MiScrollBinder, MiThemeMode, MiTopBar, MiTopBarMetrics;
+import '../settings_kit.dart' show SettingsGroupCard;
+import '../content_kit.dart';
 
 /// 柱下钻明细页。
 class DrillDownPage extends StatefulWidget {
@@ -77,6 +81,7 @@ class _DrillDownPageState extends State<DrillDownPage> {
 
   @override
   Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
     final PeriodBar bar = widget.bar;
     // 与柱聚合同一谓词 → 求和恒等于柱高（`STAT-04`）。
     final List<ReadingSession> list = sessionsInRange(
@@ -108,7 +113,12 @@ class _DrillDownPageState extends State<DrillDownPage> {
             children: <Widget>[
               Positioned.fill(
                 child: byDay.isEmpty
-                    ? const Center(child: Text('该时段无阅读记录'))
+                    ? Center(
+                        child: Text(
+                          '该时段无阅读记录',
+                          style: ContentStyles.caption(theme),
+                        ),
+                      )
                     : ListView(
                         padding: const EdgeInsets.fromLTRB(
                           20,
@@ -118,28 +128,28 @@ class _DrillDownPageState extends State<DrillDownPage> {
                         ),
                         children: <Widget>[
                           for (final MapEntry<String, List<ReadingSession>> e
-                              in byDay.entries) ...<Widget>[
-                            if (!singleDay) ...<Widget>[
-                              const SizedBox(height: 8),
-                              Text(
-                                '${_dayLabel(e.key)} · 合计 '
-                                '${formatReadingDuration(_sum(e.value))}',
-                                style:
-                                    Theme.of(context).textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                              ),
-                              const SizedBox(height: 4),
-                            ],
-                            for (final ReadingSession s in e.value)
-                              _SessionRow(
-                                timeRange:
-                                    '${_hm(s.startedAt)} – ${_hm(s.endedAt)}',
-                                title: _titles[s.bookId] ?? s.bookId,
-                                duration: formatReadingDuration(s.duration),
-                              ),
-                            const Divider(height: 1),
-                          ],
+                              in byDay.entries)
+                            // 按天分组卡：组标题在卡外（[SettingsGroupCard]
+                            // 同设置页口径），会话行 = [ContentRow]（不画
+                            // 分隔线，行间留白靠行高一档）。
+                            SettingsGroupCard(
+                              header: singleDay
+                                  ? null
+                                  : '${_dayLabel(e.key)} · 合计 '
+                                      '${formatReadingDuration(_sum(e.value))}',
+                              children: <Widget>[
+                                for (final ReadingSession s in e.value)
+                                  ContentRow(
+                                    title: _titles[s.bookId] ?? s.bookId,
+                                    subtitle:
+                                        '${_hm(s.startedAt)} – ${_hm(s.endedAt)}',
+                                    trailing: Text(
+                                      formatReadingDuration(s.duration),
+                                      style: ContentStyles.rowValueStrong(theme),
+                                    ),
+                                  ),
+                              ],
+                            ),
                         ],
                       ),
               ),
@@ -188,59 +198,5 @@ class _DrillDownPageState extends State<DrillDownPage> {
       total += s.duration;
     }
     return total;
-  }
-}
-
-/// 一条会话明细行（左：书名 + 时间段；右：时长）。
-class _SessionRow extends StatelessWidget {
-  const _SessionRow({
-    required this.timeRange,
-    required this.title,
-    required this.duration,
-  });
-
-  final String timeRange;
-  final String title;
-  final String duration;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  timeRange,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            duration,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

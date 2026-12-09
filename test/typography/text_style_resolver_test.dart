@@ -9,6 +9,37 @@ import 'package:mreader/typography/text_style_resolver.dart';
 void main() {
   final ThemeData lightTheme = ThemeData.light();
 
+  group('resolveHeadingStyle（章标题放大改版 2026-12-01）', () {
+    test('默认字号 20 → 标题 26（×1.3）、加粗、行高 1.5', () {
+      final TextStyle body =
+          resolveTextStyle(const ReaderSettings(), theme: lightTheme);
+      final TextStyle heading = resolveHeadingStyle(body);
+      expect(heading.fontSize, 26.0);
+      expect(heading.fontWeight, FontWeight.bold);
+      expect(heading.height, 1.5);
+    });
+
+    test('任何字号档标题都比正文大（修「太小、不够明显」）', () {
+      for (final double size in const <double>[12, 20, 36]) {
+        final TextStyle body =
+            resolveTextStyle(ReaderSettings(fontSize: size), theme: lightTheme);
+        final TextStyle heading = resolveHeadingStyle(body);
+        expect(heading.fontSize! / body.fontSize!, closeTo(1.3, 1e-9));
+        expect(heading.fontSize, greaterThan(body.fontSize!));
+      }
+    });
+
+    test('字体族 / 颜色随正文（TYP-07 / TYP-08）', () {
+      final TextStyle body = resolveTextStyle(
+        const ReaderSettings(fontFamily: 'serif'),
+        theme: lightTheme,
+      ).copyWith(color: const Color(0xFF333333));
+      final TextStyle heading = resolveHeadingStyle(body);
+      expect(heading.fontFamily, 'serif');
+      expect(heading.color, const Color(0xFF333333));
+    });
+  });
+
   group('resolveTextStyle（TYP-01 字号/行距/字体）', () {
     test('默认设置', () {
       const ReaderSettings s = ReaderSettings();

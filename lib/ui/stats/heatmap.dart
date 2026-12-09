@@ -1,7 +1,8 @@
 // 全时段阅读热力图（`STAT-05`：贡献图形态、跨年滚动、点击某天下钻）。
 //
-// 形制（`UI-04` 红线）：实心 `Material` 圆角卡片（同 `overview_card.dart`），
-// 格子 / 月份标签用 [CustomPainter] 自绘（§15.4 不引图表包）。
+// 形制（`UI-04` 红线）：不透明 [SettingsGroupCard] 卡片（与设置卡同一容器
+// 实现，`content_kit.dart` 同批换装），格子 / 月份标签用 [CustomPainter]
+// 自绘（§15.4 不引图表包）；热力深浅取 [MiColors.accent] 透明度档。
 // 跨年滚动 = 页面级（本卡片输出多年区块的纵向 Column，由统计页 ListView 承载）。
 // 分档见 [heatLevel]（`STAT-05` ①：1 分钟进最低档、加深单调）；
 // 无记录天 = 档 0 空白格（③，绝不画成 0 值深色）。点击某天把 dayKey 交给
@@ -10,6 +11,8 @@ import 'package:flutter/material.dart';
 
 import '../../stats/aggregator.dart';
 import '../../stats/reading_session.dart';
+import '../mi_like_ui/mi_like_ui.dart' show MiColors;
+import '../settings_kit.dart' show SettingsGroupCard;
 
 /// 全时段阅读热力图卡片。
 class ReadingHeatmap extends StatefulWidget {
@@ -96,29 +99,28 @@ class ReadingHeatmapState extends State<ReadingHeatmap> {
           MapEntry<int, _HeatYearGrid>(y, _HeatYearGrid(y)),
       ]);
 
-    return Material(
-      color: theme.colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text('阅读热力图', style: caption),
-            const SizedBox(height: 4),
-            for (int i = 0; i < years.length; i++)
-              _YearBlock(
-                key: ValueKey<String>('heatmap-year-${years[i]}'),
-                grid: _grids[years[i]]!,
-                levels: levels,
-                isFirst: i == 0,
-                onTapDay: widget.onTapDay,
-                onLayout: (double w) => _plotWidth ??= w,
-              ),
-          ],
+    return SettingsGroupCard(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('阅读热力图', style: caption),
+              const SizedBox(height: 4),
+              for (int i = 0; i < years.length; i++)
+                _YearBlock(
+                  key: ValueKey<String>('heatmap-year-${years[i]}'),
+                  grid: _grids[years[i]]!,
+                  levels: levels,
+                  isFirst: i == 0,
+                  onTapDay: widget.onTapDay,
+                  onLayout: (double w) => _plotWidth ??= w,
+                ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -196,7 +198,9 @@ class _YearBlock extends StatelessWidget {
                       grid: grid,
                       levels: levels,
                       today: DateTime.now(),
-                      scheme: theme.colorScheme,
+                      accent: MiColors.accent,
+                      blank: theme.colorScheme.onSurface
+                          .withValues(alpha: 0.08),
                       labelStyle: theme.textTheme.labelSmall!.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -240,14 +244,21 @@ class _HeatPainter extends CustomPainter {
     required this.grid,
     required this.levels,
     required this.today,
-    required this.scheme,
+    required this.accent,
+    required this.blank,
     required this.labelStyle,
   });
 
   final _HeatYearGrid grid;
   final Map<String, int> levels;
   final DateTime today;
-  final ColorScheme scheme;
+
+  /// 热力档主色（[MiColors.accent]，按档位取透明度）。
+  final Color accent;
+
+  /// 无记录天的空白格色（前景墨 @8%）。
+  final Color blank;
+
   final TextStyle labelStyle;
 
   /// 顶部月份标签行高（格区从它下面开始）。
@@ -262,11 +273,10 @@ class _HeatPainter extends CustomPainter {
     final double cell = (pitch - 2).clamp(4.0, 14.0);
     _drawMonthLabels(canvas, size, pitch);
 
-    final Paint blank = Paint()
-      ..color = scheme.outlineVariant.withValues(alpha: 0.3);
+    final Paint blankCell = Paint()..color = blank;
     final List<Paint> filled = <Paint>[
       for (final double a in _levelAlpha)
-        Paint()..color = scheme.primary.withValues(alpha: a),
+        Paint()..color = accent.withValues(alpha: a),
     ];
 
     for (int col = 0; col < grid.weeks; col++) {
@@ -282,7 +292,7 @@ class _HeatPainter extends CustomPainter {
           Rect.fromLTWH(col * pitch, labelRow + row * pitch, cell, cell),
           const Radius.circular(2),
         );
-        canvas.drawRRect(r, level == 0 ? blank : filled[level - 1]);
+        canvas.drawRRect(r, level == 0 ? blankCell : filled[level - 1]);
       }
     }
   }
@@ -319,6 +329,7 @@ class _HeatPainter extends CustomPainter {
       old.grid != grid ||
       old.levels != levels ||
       old.today != today ||
-      old.scheme != scheme ||
+      old.accent != accent ||
+      old.blank != blank ||
       old.labelStyle != labelStyle;
 }

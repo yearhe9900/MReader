@@ -30,6 +30,8 @@ import 'package:mreader/reader/reader_page.dart';
 import 'package:mreader/reader/reading_prefs.dart';
 import 'package:mreader/reader/reading_prefs_store.dart';
 import 'package:mreader/typography/typeset.dart';
+import 'package:mreader/ui/content_kit.dart';
+import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart' show MiSlider;
 
 import 'reader_harness.dart';
 import '../test_config.dart';
@@ -142,8 +144,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // 滑块到 0.5（拖动路径即 onChanged 回调）→ 一帧生效（实时）。
-      final Slider slider =
-          tester.widget<Slider>(find.byKey(const Key('brightness-slider')));
+      final MiSlider slider =
+          tester.widget<MiSlider>(find.byKey(const Key('brightness-slider')));
       slider.onChanged!(0.5);
       await tester.pump();
 
@@ -307,9 +309,16 @@ void main() {
         reason: 'scroll ↔ turn 只翻 Offstage，滚动体 Element 必须同一',
       );
       expect(
-        tester.widget<ChoiceChip>(find.byKey(const Key('pageMode-slide'))).selected,
-        isTrue,
-        reason: 'chip 选中态随 prefs 即时刷新',
+        tester
+            .widget<MiSegmented<ReaderPageMode>>(
+              find.ancestor(
+                of: find.byKey(const Key('pageMode-slide')),
+                matching: find.byType(MiSegmented<ReaderPageMode>),
+              ),
+            )
+            .value,
+        ReaderPageMode.slide,
+        reason: '胶囊选中态随 prefs 即时刷新',
       );
 
       // 切回「滚动」：翻页体退场、滚动体复出，Element 仍同一。
@@ -319,8 +328,15 @@ void main() {
       expect(find.byType(PagedScroller), findsOneWidget);
       expect(tester.element(scrollerFinder), same(scrollerBefore));
       expect(
-        tester.widget<ChoiceChip>(find.byKey(const Key('pageMode-scroll'))).selected,
-        isTrue,
+        tester
+            .widget<MiSegmented<ReaderPageMode>>(
+              find.ancestor(
+                of: find.byKey(const Key('pageMode-scroll')),
+                matching: find.byType(MiSegmented<ReaderPageMode>),
+              ),
+            )
+            .value,
+        ReaderPageMode.scroll,
       );
 
       // 收尾：关面板（点遮罩）并排空采样 debounce / 落盘。

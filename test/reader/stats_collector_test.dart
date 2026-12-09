@@ -35,6 +35,7 @@ import 'package:mreader/stats/reading_session.dart';
 import 'package:mreader/stats/session_store.dart';
 import 'package:mreader/stats/stats_service.dart';
 import 'package:mreader/ui/book_card.dart';
+import 'package:mreader/ui/content_kit.dart';
 import 'package:mreader/ui/home_shell.dart';
 import 'package:mreader/ui/shelf_page.dart';
 
@@ -126,13 +127,13 @@ void main() {
         await settle(tester, rounds: 8);
       }
       // 跳章交互（目录 → `_goToChapter` 汇聚点）。
-      // 注：点 ListTile 而非 `find.text('第三章')`——该文案在树里出现两处
+      // 注：点内容行而非 `find.text('第三章')`——该文案在树里出现两处
       // （NAV-01 未拖拽时恰好唯一），按文本点会歧义。
       await showChrome(tester);
       await tester.tap(find.byKey(const Key('reader-toc')));
       await tester.pumpAndSettle();
-      expect(find.byType(ListTile), findsNWidgets(3));
-      await tester.tap(find.byType(ListTile).at(2));
+      expect(find.byType(ContentRow), findsNWidgets(3));
+      await tester.tap(find.byType(ContentRow).at(2));
       await tester.pumpAndSettle();
       await settle(tester, rounds: 10);
 

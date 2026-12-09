@@ -4,9 +4,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mreader/ai/chat_history.dart';
 import 'package:mreader/ai/rag.dart';
 import 'package:mreader/ai/summary_cache.dart';
-import 'package:mreader/ai/vocab_store.dart';
 import 'package:mreader/library/book_deletion_service.dart';
 import 'package:mreader/library/book_record.dart';
 import 'package:mreader/library/library_repository.dart';
@@ -29,7 +29,7 @@ void main() {
   late LibraryRepository repo;
   late ProgressStore progress;
   late BookmarkStore bookmarks;
-  late VocabStore vocab;
+  late AiChatHistoryStore chats;
   late SummaryCache summaries;
   late RagIndexStore rag;
   late StatsService stats;
@@ -46,7 +46,7 @@ void main() {
     );
     progress = ProgressStore(paths);
     bookmarks = BookmarkStore(paths);
-    vocab = VocabStore(root);
+    chats = AiChatHistoryStore(root);
     summaries = SummaryCache(await paths.subDir('aiCache'));
     rag = RagIndexStore(await paths.subDir('aiCache'));
     stats = StatsService(paths);
@@ -55,13 +55,12 @@ void main() {
       repository: repo,
       progressStore: progress,
       bookmarkStore: bookmarks,
-      vocabStore: vocab,
+      aiChatHistory: chats,
       summaryCache: summaries,
       ragStore: rag,
       statsService: stats,
       shelfLayout: layout,
     );
-    await vocab.load();
     await summaries.load();
     await layout.load();
 
@@ -76,7 +75,7 @@ void main() {
     if (root.existsSync()) root.deleteSync(recursive: true);
   });
 
-  test('删书级联清理副本外，还清进度 / 书签 / 生词 / 摘要 / RAG / 统计 / 分组', () async {
+  test('删书级联清理副本外，还清进度 / 书签 / 摘要 / RAG / 对话历史 / 统计 / 分组', () async {
     await progress.save(ReadingProgress(
       bookId: record.bookId,
       chapterHref: 'h1',
@@ -94,16 +93,13 @@ void main() {
         createdAt: 1,
       ),
     ]);
-    await vocab.add(VocabEntry(
-      id: 'v1',
-      word: '词',
-      meaning: '释义',
-      bookId: record.bookId,
-      bookTitle: record.title,
-      chapterHref: 'h1',
-      paraIndex: 0,
-      createdAt: DateTime(2026),
-    ));
+    await chats.save(record.bookId, <AiChatTurn>[
+      const AiChatTurn(
+        question: '问',
+        answer: '答',
+        snippets: <RagSnippet>[],
+      ),
+    ]);
     await summaries.putChapter(ChapterSummaryEntry(
       bookId: record.bookId,
       chapterHref: 'h1',
@@ -137,7 +133,7 @@ void main() {
     expect(await repo.loadBooks(), isEmpty);
     expect(await progress.load(record.bookId), isNull);
     expect(await bookmarks.load(record.bookId), isEmpty);
-    expect(vocab.entries, isEmpty);
+    expect(await chats.load(record.bookId), isEmpty);
     expect(summaries.chapterEntries, isEmpty);
     expect(stats.sessions, isEmpty);
     expect(layout.layout.groups, isEmpty);

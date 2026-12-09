@@ -3,8 +3,8 @@
 // 钉住：
 //   ① 四档屏宽（800/393/360/320）六格一个不少、无溢出；胶囊宽 = 屏宽 − 24
 //      （宽屏封顶 6×64 + 24 = 408，仍是胶囊不是横幅）；
-//   ② 六格文案按截图：目录/书签/外观/操作/查找/日间（夜间）；
-//   ③ 「操作」无收纳项时该格降禁用态（不消失）；
+//   ② 六格文案：目录/书签/外观/AI/查找/日间（夜间）；
+//   ③ 「AI」未配置时该格降禁用态（不消失）；
 //   ④ 章节选择行（上一章 / 滑条 / 下一章）与拖动气泡**已下线**（2026-11-10
 //      负责人口径）——相关 key 一律不在树上，防回潮；
 //   ⑤ 盒高 = 胶囊 72（+ 系统 inset），覆盖层不给正文排版带来额外预算。
@@ -23,7 +23,7 @@ void main() {
   Future<void> pumpBar(
     WidgetTester tester,
     int width, {
-    bool withActions = true,
+    bool withAi = true,
     bool nightActive = false,
     double bottomInset = 0,
   }) async {
@@ -38,7 +38,7 @@ void main() {
           onToc: () {},
           onBookmarks: () {},
           onAppearance: () {},
-          onActions: withActions ? () {} : null,
+          onAi: withAi ? () {} : null,
           onSearch: () {},
           onNight: () {},
           nightActive: nightActive,
@@ -58,7 +58,7 @@ void main() {
           'reader-toc',
           'reader-bookmarks',
           'reader-appearance',
-          'reader-more',
+          'reader-ai',
           'reader-search',
           'reader-night',
         ]) {
@@ -68,14 +68,14 @@ void main() {
       }
     });
 
-    testWidgets('六格文案按截图：目录/书签/外观/操作/查找/夜间（日间）',
+    testWidgets('六格文案：目录/书签/外观/AI/查找/夜间（日间）',
         (WidgetTester tester) async {
       await pumpBar(tester, 393);
       for (final String label in <String>[
         '目录',
         '书签',
         '外观',
-        '操作',
+        'AI',
         '查找',
         '夜间',
       ]) {
@@ -124,18 +124,18 @@ void main() {
       }
     });
 
-    testWidgets('「操作」无收纳项 → 该格禁用但不消失',
+    testWidgets('「AI」未配置 → 该格禁用但不消失',
         (WidgetTester tester) async {
-      await pumpBar(tester, 800, withActions: false);
+      await pumpBar(tester, 800, withAi: false);
       final MiActionEntry entry =
-          tester.widget<MiActionEntry>(find.byKey(const Key('reader-more')));
+          tester.widget<MiActionEntry>(find.byKey(const Key('reader-ai')));
       expect(entry.onPressed, isNull);
-      expect(find.text('操作'), findsOneWidget);
+      expect(find.text('AI'), findsOneWidget);
 
-      await pumpBar(tester, 800, withActions: true);
+      await pumpBar(tester, 800, withAi: true);
       expect(
         tester
-            .widget<MiActionEntry>(find.byKey(const Key('reader-more')))
+            .widget<MiActionEntry>(find.byKey(const Key('reader-ai')))
             .onPressed,
         isNotNull,
       );

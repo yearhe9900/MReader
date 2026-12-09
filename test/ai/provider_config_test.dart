@@ -40,7 +40,7 @@ void main() {
         timeout: 30,
         maxTokens: 1024,
         temperature: 0.7,
-        useFor: const <AiUseCase>{AiUseCase.chat, AiUseCase.translate},
+        useFor: const <AiUseCase>{AiUseCase.chat, AiUseCase.summarize},
       );
       final AiProviderConfig? back = AiProviderConfig.fromJson(src.toJson());
       expect(back, isNotNull);
@@ -52,7 +52,7 @@ void main() {
       expect(back.timeoutSeconds, 30);
       expect(back.maxTokens, 1024);
       expect(back.temperature, 0.7);
-      expect(back.useFor, <AiUseCase>{AiUseCase.chat, AiUseCase.translate});
+      expect(back.useFor, <AiUseCase>{AiUseCase.chat, AiUseCase.summarize});
     });
 
     test('fromJson 容错：非 Map / 缺关键字段 → null；缺省字段回退默认', () {
@@ -122,7 +122,7 @@ void main() {
   group('AiUseCase.tryParse', () {
     test('已知名 → 枚举；未知 / null → null', () {
       expect(AiUseCase.tryParse('chat'), AiUseCase.chat);
-      expect(AiUseCase.tryParse('translate'), AiUseCase.translate);
+      expect(AiUseCase.tryParse('summarize'), AiUseCase.summarize);
       expect(AiUseCase.tryParse('bogus'), isNull);
       expect(AiUseCase.tryParse(null), isNull);
     });

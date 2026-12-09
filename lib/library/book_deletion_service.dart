@@ -1,12 +1,12 @@
 // 删书统一收口（`LIB-06`）。
 //
 // 书架「长按 → 移出书架」与详情页「移出书架」**必须走同一条链路**，否则两处
-// 清理范围会漂移（历史问题：详情页漏清摘要 / RAG，两处都不清书签 / 生词 /
-// 统计 / 分组）。本服务把「副本 + 封面 + 进度 + 书签 + 生词 + AI 缓存 + 统计 +
+// 清理范围会漂移（历史问题：详情页漏清摘要 / RAG，两处都不清书签 / 统计 /
+// 分组）。本服务把「副本 + 封面 + 进度 + 书签 + AI 缓存 + 对话历史 + 统计 +
 // 分组」一次删干净；UI 只负责二次确认。
+import '../ai/chat_history.dart';
 import '../ai/rag.dart';
 import '../ai/summary_cache.dart';
-import '../ai/vocab_store.dart';
 import '../reader/bookmark_store.dart';
 import '../reader/progress_store.dart';
 import '../settings/shelf_layout_store.dart';
@@ -20,9 +20,9 @@ class BookDeletionService {
     required this.repository,
     required this.progressStore,
     this.bookmarkStore,
-    this.vocabStore,
     this.summaryCache,
     this.ragStore,
+    this.aiChatHistory,
     this.statsService,
     this.shelfLayout,
   });
@@ -30,9 +30,9 @@ class BookDeletionService {
   final LibraryRepository repository;
   final ProgressStore progressStore;
   final BookmarkStore? bookmarkStore;
-  final VocabStore? vocabStore;
   final SummaryCache? summaryCache;
   final RagIndexStore? ragStore;
+  final AiChatHistoryStore? aiChatHistory;
   final StatsService? statsService;
   final ShelfLayoutStore? shelfLayout;
 
@@ -47,12 +47,12 @@ class BookDeletionService {
     await _quiet(progressStore.remove(bookId));
     final BookmarkStore? bookmarks = bookmarkStore;
     if (bookmarks != null) await _quiet(bookmarks.remove(bookId));
-    final VocabStore? vocab = vocabStore;
-    if (vocab != null) await _quiet(vocab.removeByBook(bookId));
     final SummaryCache? summaries = summaryCache;
     if (summaries != null) await _quiet(summaries.removeBook(bookId));
     final RagIndexStore? rag = ragStore;
     if (rag != null) await _quiet(rag.removeBook(bookId));
+    final AiChatHistoryStore? chats = aiChatHistory;
+    if (chats != null) await _quiet(chats.removeBook(bookId));
     final StatsService? stats = statsService;
     if (stats != null) await _quiet(stats.removeBook(bookId));
     final ShelfLayoutStore? layout = shelfLayout;

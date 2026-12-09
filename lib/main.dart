@@ -10,11 +10,11 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'ai/ai_client.dart';
+import 'ai/chat_history.dart';
 import 'ai/provider_store.dart';
 import 'ai/rag.dart';
 import 'ai/secure_key_store.dart';
 import 'ai/summary_cache.dart';
-import 'ai/vocab_store.dart';
 import 'app.dart';
 import 'highperf/ffi/high_perf_ffi_engine.dart';
 import 'highperf/high_perf_registry.dart';
@@ -106,9 +106,6 @@ Future<void> main() async {
   }
   final ProviderStore aiStore = ProviderStore(dataDir, AiKeyVault(secureStore));
   final AiClient aiClient = AiClient();
-  // 生词本（`AI-03` ②③）——进程内唯一实例，笔记页 / 生词本页 / 阅读页释义面板
-  // 共用；词条数很小，加载并入下面的并行等待（不占冷启动串行）。
-  final VocabStore vocabStore = VocabStore(dataDir);
   // 摘要缓存（`AI-04`/`AI-05`）——目录 = PRD §10.3 `aiCache/`（全量备份按目录
   // 整体收；本地缓存是验收硬要求）。
   final SummaryCache summaryCache =
@@ -118,6 +115,11 @@ Future<void> main() async {
   // 删书连带清理在书架侧（`shelf_page`）。
   final RagIndexStore ragIndexStore =
       RagIndexStore(await appPaths.subDir('aiCache'));
+  // AI 对话历史（Agent 对话栏）——与索引 / 摘要同目录 `aiCache/`，按书分文件
+  // `chat_<bookId>.json`；删书连带清理。
+  final AiChatHistoryStore aiChatHistory = AiChatHistoryStore(
+    await appPaths.subDir('aiCache'),
+  );
   // 朗读设置（`TTS-04`/`TTS-05`）——与偏好同一形制（`JsonStore` → `AtomicFile`）、
   // 独立文件 `tts_settings.json`；注入书架 → 阅读页。
   final TtsSettingsStore ttsSettings = TtsSettingsStore(dataDir);
@@ -132,7 +134,6 @@ Future<void> main() async {
     shelfPrefs.load(),
     shelfLayout.load(),
     aiStore.load(),
-    vocabStore.load(),
     summaryCache.load(),
     ttsSettings.load(),
     onlineTts.load(),
@@ -214,9 +215,9 @@ Future<void> main() async {
           statsService: statsService,
           aiStore: aiStore,
           aiClient: aiClient,
-          vocabStore: vocabStore,
           summaryCache: summaryCache,
           ragStore: ragIndexStore,
+          aiChatHistory: aiChatHistory,
           ttsSettings: ttsSettings,
           onlineTts: onlineTts,
           bookmarkStore: bookmarkStore,

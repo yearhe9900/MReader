@@ -1,11 +1,11 @@
-// AI 设置页（`AI-01` 配置管理 + `AI-09` 全局开关 / 最保守模式 +
+// AI 设置页（`AI-01` 配置管理 + `AI-09` 全局开关 +
 // `DATA-02` ③ 安全标注 + `AI-08` 测试连接可读错误）。
 //
 // 形制（`UI-04` 红线）：玻璃顶栏（导航层）+ [OpaqueContentSurface] 不透明内容；
 // 分组卡片与行复用 [SettingsGroupCard] / [SettingsTile]（与设置页同口径）。
 //
 // 结构：
-//   · 列表页 [AiSettingsPage]：AI 功能开关组（启用 / 最保守模式）+ 服务配置组
+//   · 列表页 [AiSettingsPage]：AI 功能开关组（启用）+ 服务配置组
 //     （每套一行 + 添加）+ 安全组（isSecure 为 false 时**明文标注** `DATA-02` ③）；
 //   · 编辑页 [AiProviderEditPage]：字段 + 用途 chips + 测试连接（错误分类回显、
 //     可重试）+ 删除；**API Key 不回显**，留空保持已存值。
@@ -19,15 +19,20 @@ import 'package:flutter/material.dart';
 import '../ai/ai_client.dart';
 import '../ai/provider_config.dart';
 import '../ai/provider_store.dart';
+import 'content_kit.dart';
 import 'home_shell.dart' show kShellBottomInset;
 import 'mi_like_ui/mi_like_ui.dart'
     show
+        MiButton,
+        MiButtonVariant,
+        MiCheckbox,
         MiColors,
         MiDialog,
         MiDialogAction,
         MiDialogActionStyle,
         MiScrollBinder,
         MiSwitch,
+        MiTheme,
         MiThemeMode,
         MiTopBar,
         MiTopBarMetrics,
@@ -135,7 +140,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     );
   }
 
-  /// 「AI 功能」组：全局开关 + 最保守模式（`AI-09`）。
+  /// 「AI 功能」组：全局开关（`AI-09`）。
   Widget _buildToggleGroup(AiPrefs prefs) {
     return SettingsGroupCard(
       header: 'AI 功能',
@@ -151,17 +156,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           ),
           onTap: () => widget.store.setAiEnabled(!prefs.aiEnabled),
         ),
-        SettingsTile(
-          icon: Icons.shield_outlined,
-          accent: SettingsAccents.orange,
-          title: '最保守模式',
-          subtitle: '仅发送选中的文本，不携带章节或整书内容',
-          trailing: MiSwitch(
-            value: prefs.selectionOnly,
-            onChanged: (bool v) => widget.store.setSelectionOnly(v),
-          ),
-          onTap: () => widget.store.setSelectionOnly(!prefs.selectionOnly),
-        ),
       ],
     );
   }
@@ -171,7 +165,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     return SettingsGroupCard(
       header: '服务配置',
       footer: prefs.configs.isEmpty
-          ? '尚未配置 AI 服务。添加至少一套配置后，翻译 / 摘要等功能才可用。'
+          ? '尚未配置 AI 服务。添加至少一套配置后，摘要 / 问答等功能才可用。'
           : null,
       children: <Widget>[
         for (final AiProviderConfig c in prefs.configs)
@@ -541,9 +535,7 @@ class _AiProviderEditPageState extends State<AiProviderEditPage> {
                       header: '基本配置',
                       children: <Widget>[
                         _field('配置名称', _name, hint: '如 OpenAI / DeepSeek'),
-                        const Divider(height: 1),
                         _field('Base URL', _baseUrl, hint: 'https://api.openai.com/v1'),
-                        const Divider(height: 1),
                         _field('模型', _model, hint: '如 gpt-4o-mini'),
                       ],
                     ),
@@ -563,42 +555,39 @@ class _AiProviderEditPageState extends State<AiProviderEditPage> {
                       header: '参数（可选）',
                       children: <Widget>[
                         _field('超时（秒）', _timeout, hint: '60', numeric: true),
-                        const Divider(height: 1),
                         _field('最大输出 tokens', _maxTokens, hint: '留空 = 服务端默认', numeric: true),
-                        const Divider(height: 1),
                         _field('温度', _temperature, hint: '0~2，留空 = 服务端默认', numeric: true),
-                        const Divider(height: 1),
                         _field('自定义请求头（JSON，可选）', _headers, hint: '{"X-Org": "…"}'),
                       ],
                     ),
                     SettingsGroupCard(
                       header: '用途',
-                      footer: '翻译 / 摘要等功能从勾选了对应用途的配置中取第一套；TTS 在线引擎复用同一地址与密钥。',
+                      footer: '摘要 / 问答等功能从勾选了对应用途的配置中取第一套；TTS 在线引擎复用同一地址与密钥。',
                       children: <Widget>[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            children: <Widget>[
-                              for (final AiUseCase use in AiUseCase.values)
-                                FilterChip(
-                                  label: Text(use.label),
-                                  selected: _useFor.contains(use),
-                                  showCheckmark: false,
-                                  onSelected: (bool selected) {
-                                    setState(() {
-                                      if (selected) {
-                                        _useFor.add(use);
-                                      } else {
-                                        _useFor.remove(use);
-                                      }
-                                    });
-                                  },
-                                ),
-                            ],
+                        // 多选行：设置行语言 + `MiCheckbox` 尾随（FilterChip
+                        // 退场）；点行或点勾都切换（同「开关行」口径）。
+                        for (final AiUseCase use in AiUseCase.values)
+                          ContentRow(
+                            title: use.label,
+                            trailing: MiCheckbox(
+                              value: _useFor.contains(use),
+                              themeMode: MiTheme.modeOf(context),
+                              onChanged: (bool selected) => setState(() {
+                                if (selected) {
+                                  _useFor.add(use);
+                                } else {
+                                  _useFor.remove(use);
+                                }
+                              }),
+                            ),
+                            onTap: () => setState(() {
+                              if (_useFor.contains(use)) {
+                                _useFor.remove(use);
+                              } else {
+                                _useFor.add(use);
+                              }
+                            }),
                           ),
-                        ),
                       ],
                     ),
                     _buildTestGroup(),
@@ -637,9 +626,12 @@ class _AiProviderEditPageState extends State<AiProviderEditPage> {
                 child: SizedBox(
                   height: MiTopBarMetrics.backDiameter,
                   child: Center(
-                    child: TextButton(
+                    // 顶栏动作钮：mi_like 胶囊文本形态（TextButton 退场）。
+                    child: MiButton(
+                      label: '保存',
+                      variant: MiButtonVariant.text,
+                      themeMode: MiTheme.modeOf(context),
                       onPressed: _save,
-                      child: const Text('保存'),
                     ),
                   ),
                 ),
@@ -654,33 +646,47 @@ class _AiProviderEditPageState extends State<AiProviderEditPage> {
   /// 「测试连接」组：按钮 + 结果行（成功 / 分类错误 + 可重试时「重试」）。
   Widget _buildTestGroup() {
     final ThemeData theme = Theme.of(context);
+    // 状态文案与墨色：成功用绿色强调、错误用 error 色、其余次级墨。
+    final String status;
+    final TextStyle? statusStyle;
+    if (_testing) {
+      status = '请求中…';
+      statusStyle = null;
+    } else if (_testOk) {
+      status = '连接成功，接口可达。';
+      statusStyle = const TextStyle(color: SettingsAccents.green);
+    } else if (_testError == null) {
+      status = '发一次最小请求验证地址、密钥与模型名';
+      statusStyle = null;
+    } else {
+      status = _testError!;
+      statusStyle = TextStyle(color: theme.colorScheme.error);
+    }
     return SettingsGroupCard(
       header: '连接',
       children: <Widget>[
-        ListTile(
-          title: const Text('测试连接'),
-          subtitle: _testing
-              ? const Text('请求中…')
-              : _testOk
-                  ? Text(
-                      '连接成功，接口可达。',
-                      style: TextStyle(color: theme.colorScheme.primary),
-                    )
-                  : _testError == null
-                      ? const Text('发一次最小请求验证地址、密钥与模型名')
-                      : Text(
-                          _testError!,
-                          style: TextStyle(color: theme.colorScheme.error),
-                        ),
+        // 形制 = 内容行（[ContentRow]）+ 尾随动作钮；Material `ListTile`
+        // 与 `TextButton` 退场，进度圈统一强调蓝。
+        ContentRow(
+          title: '测试连接',
+          subtitleWidget: Text(
+            status,
+            style: statusStyle ?? ContentStyles.rowSubtitle(theme),
+          ),
           trailing: _testing
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: MiColors.accent,
+                  ),
                 )
-              : TextButton(
+              : MiButton(
+                  label: _testRetryable ? '重试' : '测试',
+                  variant: MiButtonVariant.text,
+                  themeMode: MiTheme.modeOf(context),
                   onPressed: _test,
-                  child: Text(_testRetryable ? '重试' : '测试'),
                 ),
         ),
       ],

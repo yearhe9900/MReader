@@ -21,6 +21,9 @@ import 'package:flutter/material.dart';
 import '../format/book_source.dart';
 import '../task/search_session.dart';
 import '../typography/typeset.dart';
+import 'content_kit.dart';
+import 'mi_like_ui/mi_like_ui.dart'
+    show MiButton, MiButtonVariant, MiColors, MiTheme;
 
 /// 全书搜索底部弹窗。
 class SearchSheet extends StatefulWidget {
@@ -177,7 +180,6 @@ class _SearchSheetState extends State<SearchSheet> {
           ),
         ),
         _buildStatus(theme),
-        const Divider(height: 1),
         if (_hits.isEmpty)
           Padding(
             padding: const EdgeInsets.all(24),
@@ -190,18 +192,16 @@ class _SearchSheetState extends State<SearchSheet> {
               itemCount: _hits.length,
               itemBuilder: (BuildContext context, int index) {
                 final SearchHit hit = _hits[index];
-                return ListTile(
+                // 命中行 = 内容行语言（Material `ListTile` 退场）；副文是富
+                // 文本高亮片段，走 [ContentRow.subtitleWidget]。
+                return ContentRow(
                   key: Key('search-hit-$index'),
-                  title: Text(
-                    hit.chapterTitle.isNotEmpty
-                        ? hit.chapterTitle
-                        : '第 ${hit.chapterIndex + 1} 节',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  title: hit.chapterTitle.isNotEmpty
+                      ? hit.chapterTitle
+                      : '第 ${hit.chapterIndex + 1} 节',
                   // 上下文片段 = 命中所在整段；命中词叠高亮底色（与正文同款
                   // `highlightSpans`，口径一致）。
-                  subtitle: Text.rich(
+                  subtitleWidget: Text.rich(
                     TextSpan(
                       children: highlightSpans(
                         <InlineSpan>[TextSpan(text: hit.context)],
@@ -243,14 +243,17 @@ class _SearchSheetState extends State<SearchSheet> {
                 key: const Key('search-progress'),
                 value: _progress, // null = 不确定进度（无进度事件时）
                 minHeight: 4,
+                color: MiColors.accent,
               ),
             ),
             const SizedBox(width: 12),
             Text('已命中 ${_hits.length} 处', style: theme.textTheme.bodySmall),
-            TextButton(
+            MiButton(
               key: const Key('search-cancel'),
+              label: '取消',
+              variant: MiButtonVariant.text,
+              themeMode: MiTheme.modeOf(context),
               onPressed: _cancel,
-              child: const Text('取消'),
             ),
           ],
         ),

@@ -82,12 +82,12 @@ void main() {
       expect(views[1].pages, isNotEmpty, reason: '第 2 章应是真页表');
       expect(views[2].pages, isEmpty, reason: '第 3 章被闸门挂住 ⇒ 占位块');
 
-      // ① 占位块高：改前 = `cfg.pageHeight`（整屏）。现 = 116.0
-      //    （标题 60.0 + 正文一行 20×1.6 = 32 + 24 呼吸；默认字号 20，`TYP-01`）。
-      //    标题占高 60.0 = 文本 24 + `_kHeadingGapTop` 24 + `_kHeadingGapBottom` 12
-      //    （章标题改版后留白链 19→36，`§2.82`）。
-      expect(views[2].headingHeight, 116.0);
-      expect(views[0].headingHeight, 60.0, reason: '真章标题占高仍是实测值');
+      // ① 占位块高：改前 = `cfg.pageHeight`（整屏）。现 = 131.0
+      //    （标题 75.0 + 正文一行 20×1.6 = 32 + 24 呼吸；默认字号 20，`TYP-01`）。
+      //    标题占高 75.0 = 文本 39（26×1.5，正文 ×1.3 改版 2026-12-01）+ `_kHeadingGapTop` 24
+      //    + `_kHeadingGapBottom` 12（留白链 19→36，`§2.82`）。
+      expect(views[2].headingHeight, 131.0);
+      expect(views[0].headingHeight, 75.0, reason: '真章标题占高仍是实测值');
       // 与「整页高」的对比断言：占位块必须**远小于**一页。
       expect(views[2].headingHeight, lessThan(sc.config.pageHeight / 2),
           reason: '占位块不许再占一整屏（改前 = ${576.0}，pageHeight='
@@ -95,11 +95,12 @@ void main() {
       expect(sc.config.pageHeight, 576.0);
 
       // ② 布局总高 = 两章真内容 + 一个占位块（不是三章整屏）。
-      //    默认字号 20 的章几何：标题 60 + 内容 2864（页 0 = 11 段 512 +
-      //    4×12 段 560 + 尾页 1 段 32 + 5×16 跨页段距）= 2924/章。
+      //    默认字号 20 的章几何：标题 75 + 内容 2864（页 0 = 11 段 512 +
+      //    4×12 段 560 + 尾页 1 段 32 + 5×16 跨页段距）= 2939/章（标题放大
+      //    改版 2026-12-01：标题 60→75）。
       final PagedLayout layout = scrollerState(tester).layout;
-      expect(layout.chapterTops[2], 5848.0); // 2924 × 2 章
-      expect(layout.totalHeight, 5964.0); // 5848.0 + 占位块 116.0
+      expect(layout.chapterTops[2], 5878.0); // 2939 × 2 章
+      expect(layout.totalHeight, 6009.0); // 5878.0 + 占位块 131.0
     });
 
     testWidgets('占位块→真实章合入不许移动视口（Δ ≤ 2dp）',

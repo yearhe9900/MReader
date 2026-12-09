@@ -48,9 +48,10 @@ import 'package:flutter/material.dart';
 
 import '../ai/ai_client.dart';
 import '../ai/provider_store.dart';
+import '../ai/chat_history.dart';
 import '../ai/rag.dart';
 import '../ai/summary_cache.dart';
-import '../ai/vocab_store.dart';
+import '../library/book_record.dart';
 import '../library/library_repository.dart';
 import '../meta/cover_store.dart';
 import '../reader/bookmark.dart';
@@ -72,7 +73,6 @@ import 'nav_icons.dart';
 import 'settings_page.dart';
 import 'shelf_page.dart';
 import 'stats_page.dart';
-import 'vocab_page.dart';
 
 /// 浮动底栏为各页内容预留的底部空白。胶囊高 55.4（`MiGlassNavMetrics.barHeight`）
 /// + 底部外边距 24.2 ≈ 80，+ 安全区与呼吸余量取 **100**；各页把它并入自己滚动
@@ -110,9 +110,9 @@ class HomeShell extends StatefulWidget {
     required this.statsService,
     required this.aiStore,
     required this.aiClient,
-    this.vocabStore,
     this.summaryCache,
     this.ragStore,
+    this.aiChatHistory,
     this.ttsSettings,
     this.onlineTts,
     this.bookmarkStore,
@@ -148,16 +148,15 @@ class HomeShell extends StatefulWidget {
   /// AI 客户端（AI 设置页的测试连接）。
   final AiClient aiClient;
 
-  /// 生词本存储（笔记页入口计数 + 生词本页）；`null` = 未接线：笔记页回退
-  /// 占位骨架、书架划词禁用（降级口径不变）。
-  final VocabStore? vocabStore;
-
   /// 摘要缓存（阅读页章节/全书摘要与前情回顾，`AI-04`/`AI-05`）；`null` = 未接线：
   /// 阅读页摘要入口隐藏（同款降级口径）。
   final SummaryCache? summaryCache;
 
   /// 问答索引存储（阅读页跟书问答，`AI-06`）；`null` = 未接线：阅读页问答入口隐藏。
   final RagIndexStore? ragStore;
+
+  /// AI 对话历史（阅读页；按书持久化）。`null` = 未接线：只保留页内会话。
+  final AiChatHistoryStore? aiChatHistory;
 
   /// 朗读设置存储（阅读页 `TTS-04`/`TTS-05`）；`null` = 未接线：朗读设置入口隐藏。
   final TtsSettingsStore? ttsSettings;
@@ -184,7 +183,8 @@ class _HomeShellState extends State<HomeShell> {
   /// [ShelfPageState.pickAndImport]。
   final GlobalKey<ShelfPageState> _shelfKey = GlobalKey<ShelfPageState>();
 
-  /// 笔记页句柄：切到笔记 tab / 从阅读页返回时主动刷新书签聚合。
+  /// 笔记页句柄：切回「笔记」tab 时经它 [NotesPageState.reload]（`IndexedStack`
+  /// 保活，不刷新就停在进页那一刻的旧书签快照）。
   final GlobalKey<NotesPageState> _notesKey = GlobalKey<NotesPageState>();
 
   /// 书架「更多」菜单开合（绿圆钮点开）。
@@ -248,13 +248,14 @@ class _HomeShellState extends State<HomeShell> {
       statsService: widget.statsService,
       aiStore: widget.aiStore,
       aiClient: widget.aiClient,
-      vocabStore: widget.vocabStore,
       summaryCache: widget.summaryCache,
       ragStore: widget.ragStore,
+      aiChatHistory: widget.aiChatHistory,
       ttsSettings: widget.ttsSettings,
       onlineTts: widget.onlineTts,
       bookmarkStore: widget.bookmarkStore,
       readingPrefsStore: widget.readingPrefsStore,
+      settings: widget.settings,
       onSearchActiveChanged: (bool active) {
         if (active == _shelfSearching) return;
         setState(() => _shelfSearching = active);
@@ -262,51 +263,26 @@ class _HomeShellState extends State<HomeShell> {
     ),
     NotesPage(
       key: _notesKey,
-      vocabStore: widget.vocabStore,
-      bookmarkStore: widget.bookmarkStore,
       repository: widget.repository,
-      // 生词本页依赖全在壳层（仓库 / 进度 / AI / 统计），由回调就地组装——
-      // 笔记页只留「计数 + 入口」两个字段，不背开书管道的依赖。
-      onOpenVocab: widget.vocabStore == null
-          ? null
-          : () => unawaited(_openVocabPage()),
-      onOpenBookmark: widget.bookmarkStore == null
-          ? null
-          : _openBookmark,
+      coverStore: widget.coverStore,
+      statsService: widget.statsService,
+      bookmarkStore: widget.bookmarkStore,
+      // 开书走书架的同一条管道（读字节 / 书源复用池 / 纸张转场 / 防连点全复用）；
+      // 带书签 = 开书即落到该位置。
+      onOpenBook: (BookRecord record, Bookmark? bookmark) async {
+        await _shelfKey.currentState?.openReader(record, at: bookmark);
+      },
     ),
     SettingsPage(
       settings: widget.settings,
       aiStore: widget.aiStore,
       aiClient: widget.aiClient,
+      ttsSettings: widget.ttsSettings,
       onlineTts: widget.onlineTts,
       backupService: widget.backupService,
       onOpenStats: () => unawaited(_openStatsPage()),
     ),
   ];
-
-  /// push 生词本页（词条点击跳回原文的开书依赖在此组装）。
-  Future<void> _openVocabPage() {
-    final VocabStore? vocab = widget.vocabStore;
-    if (vocab == null) return Future<void>.value();
-    return Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => VocabPage(
-          repository: widget.repository,
-          progressStore: widget.progressStore,
-          vocabStore: vocab,
-          aiStore: widget.aiStore,
-          aiClient: widget.aiClient,
-          statsService: widget.statsService,
-          summaryCache: widget.summaryCache,
-          ragStore: widget.ragStore,
-          ttsSettings: widget.ttsSettings,
-          onlineTts: widget.onlineTts,
-          bookmarkStore: widget.bookmarkStore,
-          readingPrefsStore: widget.readingPrefsStore,
-        ),
-      ),
-    );
-  }
 
   /// push 统计页（统计移出底栏后，「我的」页的唯一入口）。依赖同源（组合根
   /// 注入的 [StatsService] / [LibraryRepository]）；统计页自带 mi_like 壳
@@ -327,17 +303,10 @@ class _HomeShellState extends State<HomeShell> {
     // 切走会连圆钮一起收走 ⇒ 菜单跟着收，否则面板会留在新 tab 的页面上。
     _shelfMoreMenu.close();
     setState(() => _index = index);
+    // 切回笔记 tab：重载书签汇聚（阅读页里可能刚增删过书签）。
     if (index == 1) {
-      // 笔记页常驻 IndexedStack；切回时刷新书签聚合（阅读页新增的书签）。
       unawaited(_notesKey.currentState?.reload() ?? Future<void>.value());
     }
-  }
-
-  /// 笔记页书签点击：复用书架开书管道，并把书签坐标作为初始落点。
-  Future<void> _openBookmark(Bookmark bookmark) async {
-    final ShelfPageState? shelf = _shelfKey.currentState;
-    if (shelf == null) return;
-    await shelf.openBookmark(bookmark);
   }
 
   /// 导入书籍 / 排序的入口圆钮（**两种导航形态共用同一份声明**，上游口径）：

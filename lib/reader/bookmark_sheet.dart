@@ -9,6 +9,9 @@
 // 是语义坐标，跨设备 / 重排后仍可跳）。
 import 'package:flutter/material.dart';
 
+import '../ui/content_kit.dart';
+import '../ui/mi_like_ui/mi_like_ui.dart'
+    show MiButton, MiButtonVariant, MiTheme;
 import 'bookmark.dart';
 
 /// 书签底部弹窗。
@@ -61,10 +64,13 @@ class _BookmarkSheetState extends State<BookmarkSheet> {
             children: <Widget>[
               Text('书签', style: theme.textTheme.titleMedium),
               const Spacer(),
-              TextButton.icon(
+              // 头部动作钮：mi_like 胶囊 tonal（`TextButton.icon` 退场）。
+              MiButton(
                 key: const Key('bookmark-add'),
-                icon: const Icon(Icons.bookmark_add, size: 20),
-                label: const Text('添加当前书签'),
+                icon: const Icon(Icons.bookmark_add),
+                label: '添加当前书签',
+                variant: MiButtonVariant.tonal,
+                themeMode: MiTheme.modeOf(context),
                 onPressed: () {
                   final Bookmark? bookmark = widget.onCreate();
                   if (bookmark != null) {
@@ -75,7 +81,6 @@ class _BookmarkSheetState extends State<BookmarkSheet> {
             ],
           ),
         ),
-        const Divider(height: 1),
         if (_items.isEmpty)
           Padding(
             padding: const EdgeInsets.all(24),
@@ -91,16 +96,13 @@ class _BookmarkSheetState extends State<BookmarkSheet> {
               itemCount: _items.length,
               itemBuilder: (BuildContext context, int index) {
                 final Bookmark bookmark = _items[index];
-                return ListTile(
+                // 书签行 = 内容行语言（Material `ListTile` 退场）。
+                return ContentRow(
                   key: Key('bookmark-item-$index'),
-                  title: Text(
-                    bookmark.chapterTitle.isNotEmpty
-                        ? bookmark.chapterTitle
-                        : '书签 ${index + 1}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(_subtitle(bookmark)),
+                  title: bookmark.chapterTitle.isNotEmpty
+                      ? bookmark.chapterTitle
+                      : '书签 ${index + 1}',
+                  subtitle: _subtitle(bookmark),
                   trailing: IconButton(
                     key: Key('bookmark-delete-$index'),
                     tooltip: '删除书签',

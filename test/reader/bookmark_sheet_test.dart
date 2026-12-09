@@ -20,6 +20,8 @@ import 'package:mreader/reader/bookmark_store.dart';
 import 'package:mreader/reader/progress_store.dart';
 import 'package:mreader/reader/reader_page.dart';
 
+import 'package:mreader/ui/content_kit.dart';
+
 import 'reader_harness.dart';
 import '../test_config.dart';
 
@@ -70,7 +72,7 @@ void main() {
       // 列表出现一条：第一章 · 「第 1 章 · 0%」（范围限定弹窗内，正文同名文本不干扰）。
       final Finder sheet = find.byType(BookmarkSheet);
       expect(
-        find.descendant(of: sheet, matching: find.byType(ListTile)),
+        find.descendant(of: sheet, matching: find.byType(ContentRow)),
         findsOneWidget,
       );
       expect(
@@ -105,7 +107,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(BookmarkSheet),
-          matching: find.byType(ListTile),
+          matching: find.byType(ContentRow),
         ),
         findsOneWidget,
       );
@@ -165,7 +167,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(BookmarkSheet),
-          matching: find.byType(ListTile),
+          matching: find.byType(ContentRow),
         ),
       );
       await tester.pumpAndSettle();
@@ -190,7 +192,7 @@ void main() {
       await tester.pump();
       final Finder rows = find.descendant(
         of: find.byType(BookmarkSheet),
-        matching: find.byType(ListTile),
+        matching: find.byType(ContentRow),
       );
       expect(rows, findsNWidgets(2));
 

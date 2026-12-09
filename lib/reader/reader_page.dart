@@ -31,11 +31,11 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 
 import '../ai/ai_client.dart';
+import '../ai/chat_history.dart';
 import '../ai/provider_store.dart';
 import '../ai/rag.dart';
 import '../ai/recap.dart';
 import '../ai/summary_cache.dart';
-import '../ai/vocab_store.dart';
 import '../diagnostics/open_trace.dart';
 import '../diagnostics/perf_log.dart';
 import '../format/book_source.dart';
@@ -77,7 +77,6 @@ import 'image_cache.dart';
 import 'image_dimensions.dart';
 import 'highlight_follow.dart';
 import 'link_navigator.dart';
-import 'reader_ai_panel.dart';
 import 'reader_open_transition.dart';
 import 'pagination/incremental_paginator.dart';
 import 'pagination/page_breaker.dart';
@@ -96,11 +95,9 @@ import 'reading_background.dart';
 import 'reading_prefs.dart';
 import 'reading_prefs_store.dart';
 import 'reading_progress.dart';
-import 'selection_ai_sheet.dart';
-import 'selection_overlay.dart';
+import 'paragraph_probe.dart';
 import 'summary_sheet.dart';
 import 'toc_sheet.dart';
-import 'tts_settings_sheet.dart';
 
 /// 恢复滚动时的最大校正帧数（`RD-04`：估算后迭代收敛；`RC2`：≤8 帧）。
 const int _kMaxRestoreFrames = 8;
@@ -132,7 +129,7 @@ const double _kProgressIndicatorReserve = 24;
 /// `kTouchSlop`(18dp)，18dp 内的短滑仍会派发 `onTapUp`；而滚动识别器未越
 /// slop 时会在抬起处自行拒绝 ⇒ 翻页起手 / 手抖被判成点按、误呼出菜单。
 /// 收紧到 8dp（约 slop 的 44%），留足正常点按的抖动余量；**不改竞技场结构**，
-/// 滚动 / 链接 / 长按划词各自的识别器一律不动。
+/// 滚动 / 链接各自的识别器一律不动。
 const double _kChromeTapMaxDrift = 8;
 
 /// R1②：交互挂起后台补齐的**兜底帧数**（到期自动恢复，见 [_pauseAutoFill]）。
@@ -167,25 +164,25 @@ class ReaderPage extends StatefulWidget {
     required this.repository,
     this.bookmarkStore,
     this.readingPrefsStore,
+    this.settings,
     this.statsService,
     this.aiStore,
     this.aiClient,
-    this.vocabStore,
     this.summaryCache,
     this.ragStore,
+    this.aiChatHistory,
     this.ttsEngine,
     this.ttsSettings,
     this.onlineTts,
     this.openTrace,
-    this.initialJump,
-    this.initialProgress,
     this.coverStore,
+    this.initialBookmark,
   }) : assert(source != null || sourceFuture != null,
             'ReaderPage 必须拿到书源：直供 source 或延迟 sourceFuture 二选一');
 
   /// 书籍内容来源（`BookSource` 抽象，EPUB / TXT 通用）。由本页持有，dispose 时释放。
   ///
-  /// 与 [sourceFuture] **二选一**：已就绪的书源（深链 / 详情页 / 生词本路径）
+  /// 与 [sourceFuture] **二选一**：已就绪的书源（深链 / 详情页路径）
   /// 直供；书架「点击即开书」只传 [sourceFuture]、此处为 `null`。
   final BookSource? source;
 
@@ -209,24 +206,31 @@ class ReaderPage extends StatefulWidget {
   /// 阅读偏好持久化（`TYP-07~09`：排版 / 亮度 / 背景色）。`null` = 未接线：只在会话内有效。
   final ReadingPrefsStore? readingPrefsStore;
 
+  /// 应用设置（`TYP-03` 主题三态）：与 `MReaderApp` 共用同一实例。
+  ///
+  /// 底部工具栏「夜间」是**应用级主题**的快捷开关（与设置页「主题模式」同一个
+  /// 事实源）；`null` = 未接线（测试 / 深链）→ 退回阅读偏好内的主题档位，
+  /// 只影响本页配色。
+  final SettingsStore? settings;
+
   /// 阅读时长采集（`STAT-01`），组合根透传。`null` = 未接线：不计时、不写库。
   final StatsService? statsService;
 
-  /// AI 配置存储（划词翻译 / 释义，`AI-02`/`AI-03`）。**AI 三参数任一为 null →
-  /// 划词整体禁用**（`AI-09` ② 全局开关另由 prefs.aiEnabled 控制）。
+  /// AI 配置存储（摘要 / 问答 / 人物梳理等 AI 功能的配置与全局开关，
+  /// `AI-01` 及 `AI-09` ②）。`null` = AI 入口整体隐藏。
   final ProviderStore? aiStore;
 
   /// AI 客户端（流式调用，组合根进程内唯一实例）。
   final AiClient? aiClient;
-
-  /// 生词本存储（释义面板「存生词本」入口）。
-  final VocabStore? vocabStore;
 
   /// 摘要缓存（章节摘要 / 全书摘要 / 前情回顾，`AI-04`/`AI-05`）。`null` = 入口隐藏。
   final SummaryCache? summaryCache;
 
   /// 跟书问答索引存储（`AI-06`）。`null` = 入口隐藏。
   final RagIndexStore? ragStore;
+
+  /// AI 对话历史（按书持久化；`null` = 仅当前阅读页会话内保留）。
+  final AiChatHistoryStore? aiChatHistory;
 
   /// 系统 TTS 引擎（`TTS-01`）。`null` = 用 [SystemTts] 默认实例；测试注入假引擎。
   final TtsEngine? ttsEngine;
@@ -241,16 +245,14 @@ class ReaderPage extends StatefulWidget {
   /// `null` = 未接线（测试 / 深链直进）：只打既有 [PerfLog] 分段点。
   final OpenTrace? openTrace;
 
-  /// 开书落位目标（生词本「跳回原文」，`AI-03` ③）：按 href 覆盖存档进度、段落级对齐；
-  /// **不压返回栈**。`null` = 按存档进度恢复（正常开书）。
-  final ({String href, int paraIndex})? initialJump;
-
-  /// 开书落位目标（书签聚合跳转）：按 href + 章内比例覆盖存档进度，
-  /// 不压返回栈；`null` = 按存档进度恢复。
-  final ReadingProgress? initialProgress;
+  /// 开书即落到指定书签位置（笔记页「回原文」入口）；`null` = 按上次进度恢复。
+  ///
+  /// 只参与 [_open] 的**初始定位**（与进度恢复同一套 href/index 匹配），因此
+  /// 分页与连续滚动两条路径都不需要额外的跳转状态机：首帧就在目标位置。
+  final Bookmark? initialBookmark;
 
   /// 封面存储：骨架幕布显示**图书封面**用（书架注入；`null` = 幕布只用默认封面，
-  /// 深链 / 生词本直进路径不传，不影响开书）。
+  /// 深链直进路径不传，不影响开书）。
   final CoverStore? coverStore;
 
   @override
@@ -335,6 +337,14 @@ class _ReaderPageState extends State<ReaderPage>
   /// 会话内保留；本次阅读会刷新 `progress.updatedAt`，下次开书自然消失）。
   bool _showRecapEntrance = false;
 
+  /// AI 对话记录（本页会话内保留：收起抽屉再打开继续；新对话清空）。
+  ///
+  /// 已接线 [ReaderPage.aiChatHistory] 时，打开 / 保存都走按书持久化。
+  final List<AiChatTurn> _aiChatHistory = <AiChatTurn>[];
+
+  /// AI 对话打开中的并发闸门（读历史是异步 IO，连点不得叠两个抽屉）。
+  bool _openingAiChat = false;
+
   /// 当前章索引。
   int _currentIndex = 0;
 
@@ -417,20 +427,6 @@ class _ReaderPageState extends State<ReaderPage>
   /// 链接返回栈（`CNT-04c` 验收②）：跳转前压入原位置快照，「返回」按钮弹栈恢复。
   final LinkBackStack _linkStack = LinkBackStack();
 
-  /// 划词选区（`AI-02`/`AI-03`；null = 无选区）。滚动与翻页起手时清空——
-  /// 选区是「某一屏的瞬态」，动了视口就没有继续高亮的理由。
-  ParaSelection? _selection;
-
-  /// 选区相对视口（`_viewportKey` Stack）的绘制矩形（操作条定位用；
-  /// [_selection] 为 null 时无意义）。
-  Rect? _selectionRect;
-
-  /// 长按起手命中的段落（拖拽扩展期间固定在起手段落上）。
-  ParagraphHit? _selHit;
-
-  /// 起手词范围（拖拽扩展的锚：新范围 = 两者 min/max 合并）。
-  ({int start, int end})? _selAnchor;
-
   // ── 段落朗读（`TTS-01`/`TTS-02`，M3-T06）────────────────────────────
 
   /// 朗读控制器（懒建：首次点朗读按钮时 [_ensureTts]）。
@@ -467,10 +463,6 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// `TTS-05` 定时停止计时器（懒建于首次开读；到点停朗读 + 提示）。
   SleepTimer? _sleepTimer;
-
-  /// [ReaderPage.initialJump] 的段落下标：[_open] 解析写入，
-  /// [_ensureController] 消费一次（融入恢复链路，不新增跳转竞态）。
-  int _jumpPara = -1;
 
   /// 应用内亮度 `0.2 ~ 1.0`（`TYP-08`；1.0 = 不加遮罩）。
   double _brightness = ReadingPrefs.maxBrightness;
@@ -673,6 +665,9 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   void initState() {
     super.initState();
+    // 主题三态以应用设置（`SettingsStore`，驱动 `MaterialApp.themeMode`）为准；
+    // 阅读偏好里的同名字段只在未接线（[ReaderPage.settings] == null）时兜底。
+    _settings = _withAppThemeMode(_settings);
     // 链路点「页面构造」：路由已入栈、本页 State 建立。此点到 `ready` 之间是
     // 纯数据解析段，与渲染段（ready→firstFrame）分开记，避免把两者混为一谈。
     widget.openTrace?.mark('routeInit');
@@ -799,7 +794,7 @@ class _ReaderPageState extends State<ReaderPage>
       // 「估算→精确」大跳 / 占位带换血这些开书闪动链路全程发生在骨架之下，
       // 落位门闸通过（[_releaseOpenGate]）才揭——否则跳变发生在可见纸面上 = 闪屏。
       //
-      // **只在延迟路径生效**：直供书源（深链 / 详情页 / 生词本）保留「精确落位
+      // **只在延迟路径生效**：直供书源（深链 / 详情页）保留「精确落位
       // 收敛才放行」的既有门闸（滑入与揭幕本就是同一时刻）。
       if (widget.sourceFuture != null) {
         WidgetsBinding.instance.addPostFrameCallback((Duration _) {
@@ -852,43 +847,22 @@ class _ReaderPageState extends State<ReaderPage>
       // 定位：先按 href（稳定身份）匹配，匹配不到退回 index 并 clamp。
       int index = _resolveIndex(chapters, progress);
       double pos = progress?.chapterPos ?? 0.0;
-      // `AI-03` ③ 生词跳回：[ReaderPage.initialJump] 覆盖存档进度（href 匹配不到
-      // 则忽略）；段落级落点由 [_ensureController] 消费 [_jumpPara]，融入既有
-      // 恢复链路、不新增并行跳转。
-      final ({String href, int paraIndex})? jump = widget.initialJump;
-      if (jump != null) {
-        final int jumpIndex =
-            chapters.indexWhere((Chapter c) => c.href == jump.href);
-        if (jumpIndex >= 0) {
-          index = jumpIndex;
-          // 段落粗估（与 _jumpToLink 同式）：ListView 分支随后按段落 box 精校，
-          // 分页分支直接走 charOffset 精确落位。
-          pos = math.min(1.0, (jump.paraIndex + 1) / 12.0);
-          _jumpPara = jump.paraIndex;
-          _paraKeys['$jumpIndex:${jump.paraIndex}'] = GlobalKey();
-        }
+      // 笔记页「回原文」：开书即以书签位置为目标（与进度恢复同一套 href →
+      // index 匹配），**不叠**本机版面快照——那是给「上次读到哪」用的，
+      // 跟书签位置无关，叠上会把落点拉回旧处。
+      final Bookmark? jump = widget.initialBookmark;
+      if (jump != null && chapters.isNotEmpty) {
+        final int matched = chapters.indexWhere(
+          (Chapter c) => c.href == jump.chapterHref,
+        );
+        index = matched >= 0
+            ? matched
+            : jump.chapterIndex.clamp(0, chapters.length - 1);
+        pos = jump.chapterPos;
       }
-      // 书签聚合跳回：按稳定 href + 章内比例覆盖存档进度。
-      bool bookmarkApplied = false;
-      final ReadingProgress? bookmarkProgress = widget.initialProgress;
-      if (bookmarkProgress != null) {
-        final int bookmarkIndex = chapters.indexWhere(
-            (Chapter c) => c.href == bookmarkProgress.chapterHref);
-        if (bookmarkIndex >= 0) {
-          index = bookmarkIndex;
-          pos = bookmarkProgress.chapterPos;
-          bookmarkApplied = true;
-        } else if (bookmarkProgress.chapterIndex >= 0 &&
-            bookmarkProgress.chapterIndex < chapters.length) {
-          index = bookmarkProgress.chapterIndex;
-          pos = bookmarkProgress.chapterPos;
-          bookmarkApplied = true;
-        }
-      }
-
       setState(() {
         if (prefs != null) {
-          _settings = prefs.settings;
+          _settings = _withAppThemeMode(prefs.settings);
           _brightness = prefs.brightness;
           _background = prefs.background;
           _pageTurnMode = prefs.pageMode;
@@ -901,8 +875,7 @@ class _ReaderPageState extends State<ReaderPage>
         _livePos = pos;
         _restoreIndex = index;
         _restorePos = pos;
-        // 书签跳回不使用旧位置的像素快照，避免首帧先落旧位再校正。
-        _localHint = bookmarkApplied ? null : progress?.localHint;
+        _localHint = jump == null ? progress?.localHint : null;
         // `AI-05` ②：停读 ≥7 天开书出「前情回顾」入口（进度刚读出、还没被
         // 本次会话刷新，updatedAt 仍是上次的时间）。
         _showRecapEntrance = _summaryEnabled &&
@@ -1310,20 +1283,6 @@ class _ReaderPageState extends State<ReaderPage>
       final PaginationConfig? cfg = _pageConfig;
       final List<Chapter>? chapters = _chapters;
       if (cfg == null || chapters == null || chapters.isEmpty) return;
-      // `AI-03` ③ 生词跳回：段落 → 章内字符偏移（与 _jumpToLink 同式），
-      // 交给 _pagedJumpTo 精确一次落位；消费一次（正常开书 jumpPara 恒 -1）。
-      final int jumpPara = _jumpPara;
-      _jumpPara = -1;
-      int? jumpChar;
-      if (jumpPara >= 0) {
-        final List<String> paras =
-            _cache.peek(_restoreIndex)?.paragraphList ?? const <String>[];
-        int offset = 0;
-        for (int p = 0; p < jumpPara && p < paras.length; p++) {
-          offset += paras[p].length;
-        }
-        jumpChar = offset;
-      }
       _window = _computeWindow(_restoreIndex);
       _pageViews = _buildPageViews(_window, cfg);
       _viewsSignature = _computeSignature(_window);
@@ -1340,16 +1299,11 @@ class _ReaderPageState extends State<ReaderPage>
         unawaited(_pagedJumpTo(
           restoreIndex,
           pos: restorePos,
-          charOffset: jumpChar,
           saveOld: false,
         ));
       });
       return;
     }
-    // ListView：同款消费 initialJump 段落（融进恢复参数，[_restoreStep] 按
-    // 段落 box 精校；正常开书 jumpPara 恒 -1，行为一字不变）。
-    final int jumpPara = _jumpPara;
-    _jumpPara = -1;
     final LocalLayoutHint? hint = _localHint;
     final bool sameLayout = hint != null &&
         _viewportWidth > 0 &&
@@ -1368,7 +1322,7 @@ class _ReaderPageState extends State<ReaderPage>
       _cache.touch(_restoreIndex);
       PerfLog.mark('reader.seed',
           'branch=exact seed=${hint.scrollOffset.toStringAsFixed(1)}');
-      _beginScrollTo(_restoreIndex, _restorePos, paraIndex: jumpPara);
+      _beginScrollTo(_restoreIndex, _restorePos);
       return;
     }
     // 回退分支（backlog① 方案 A）：同版面时 seed，否则 0。
@@ -1376,7 +1330,7 @@ class _ReaderPageState extends State<ReaderPage>
     _controller = ScrollController(initialScrollOffset: seed);
     PerfLog.mark('reader.seed',
         'branch=${sameLayout ? 'fallback-seed' : 'zero'} seed=${seed.toStringAsFixed(1)}');
-    _beginScrollTo(_restoreIndex, _restorePos, paraIndex: jumpPara);
+    _beginScrollTo(_restoreIndex, _restorePos);
   }
 
   /// 开始一次程序化「滚动到第 [index] 章的 [pos] 位置」（估算 + 校正）。默认恢复路径。
@@ -1651,7 +1605,6 @@ class _ReaderPageState extends State<ReaderPage>
       _ttsFollow.noteManualScroll(); // `TTS-02` ③ 手动滚动暂停自动跟随
       _ttsProgress = null; // `TTS-06`：视口被用户接管 → 朗读坐标让位
     }
-    _clearSelection(); // 滚动起手清选区（无选区时空转）
     _updateLiveProgress();
     return false;
   }
@@ -2883,7 +2836,6 @@ class _ReaderPageState extends State<ReaderPage>
       return false; // didUpdateWidget 收缩跳派发于 build 期：禁 setState
     }
     _pauseAutoFill(); // R1②：用户滚动中挂起后台补齐（带时限，见 _pauseAutoFill）
-    _clearSelection(); // 滚动起手清选区（无选区时空转；build 期已由上行跳过）
     if (notification.dragDetails != null) {
       _ttsFollow.noteManualScroll(); // `TTS-02` ③ 手动滚动暂停自动跟随
       _ttsProgress = null; // `TTS-06`：视口被用户接管 → 朗读坐标让位
@@ -3240,7 +3192,9 @@ class _ReaderPageState extends State<ReaderPage>
   Widget _buildPagedBody() {
     final PaginationConfig? cfg = _pageConfig;
     if (cfg == null || _pageViews.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(color: MiColors.accent),
+      );
     }
     final Widget scroller = PagedScroller(
       key: _scrollerKey,
@@ -3251,7 +3205,6 @@ class _ReaderPageState extends State<ReaderPage>
       onSampled: _onPagedDebounced,
       onLinkTap: _onLinkTapped,
       highlightQuery: _searchHighlight.isEmpty ? null : _searchHighlight,
-      selection: _selection,
       speaking: _speaking == null
           ? null
           : (
@@ -3406,7 +3359,6 @@ class _ReaderPageState extends State<ReaderPage>
         highlightQuery: _searchHighlight.isEmpty ? null : _searchHighlight,
         clipHeight: page.height,
         chapterHref: view.href,
-        selection: _pageSelection(view.href),
         speakingPara: _pageSpeaking(view.href),
       ),
     ));
@@ -3434,21 +3386,6 @@ class _ReaderPageState extends State<ReaderPage>
     return speaking.paraIndex;
   }
 
-  /// 当前选区在 [href] 章上的段落投影（非该章 / 无选区 → null）。
-  ({int paraIndex, int start, int end})? _pageSelection(String href) {
-    final ParaSelection? sel = _selection;
-    if (sel == null || sel.isEmpty || sel.chapterHref != href) return null;
-    return (paraIndex: sel.paraIndex, start: sel.start, end: sel.end);
-  }
-
-  /// 单段选区投影（ListView 形态的 InlineParagraph 用）：章与段都对上才给。
-  ({int start, int end})? _paraSelection(String href, int paraIndex) {
-    final ParaSelection? sel = _selection;
-    if (sel == null || sel.isEmpty) return null;
-    if (sel.chapterHref != href || sel.paraIndex != paraIndex) return null;
-    return (start: sel.start, end: sel.end);
-  }
-
   /// 目标页惰性构建（翻页体起手判定成功后调用一次）。
   Widget _buildTurnIncoming(TurnDirection dir) {
     final ({int book, int page})? target = _turnTarget(dir);
@@ -3466,7 +3403,6 @@ class _ReaderPageState extends State<ReaderPage>
       _noteReading(); // 翻页手势起手 = 交互（含未提交就取消的滑动）
       _ttsFollow.noteManualScroll(); // `TTS-02` ③ 手动翻页同样暂停跟随
       _ttsProgress = null; // `TTS-06`：视口被用户接管 → 朗读坐标让位
-      _clearSelection(); // 翻页起手清选区（视口要动了）
       _pagedStopSeq++;
       _pendingLand = null;
       _turnGestureActive = true;
@@ -3833,9 +3769,37 @@ class _ReaderPageState extends State<ReaderPage>
     return (number: pos.pageIndex + 1, total: total);
   }
 
-  /// 是否夜间（暗色主题）——`TYP-08` 验收③「夜间模式不产生白底」的判定基准：
-  /// 以**实际生效的主题亮度**为准（跟随系统时即系统当前亮度）。
-  bool _isNight(ThemeData theme) => theme.brightness == Brightness.dark;
+  /// 是否夜间（暗色主题）——`TYP-08` 验收③「夜间模式不产生白底」的判定基准。
+  ///
+  /// 显式日间 / 夜间档位以档位为准；「跟随系统」取**实际生效的主题亮度**。
+  /// 未接线 [ReaderPage.settings] 时，本页主题档位也走同一套解析，底部
+  /// 「夜间」快捷键在测试 / 深链里同样可见效果。
+  bool _isNight(ThemeData theme) {
+    switch (_settings.themeMode) {
+      case AppThemeMode.dark:
+        return true;
+      case AppThemeMode.light:
+        return false;
+      case AppThemeMode.system:
+        return theme.brightness == Brightness.dark;
+    }
+  }
+
+  /// 用应用设置的主题档位覆盖阅读偏好里的同名字段（其余排版字段原样保留）。
+  ///
+  /// ⚠️ 不用 [ReaderSettings.copyWith]：它把「未传 `fontFamily`」解释为重置字体族
+  /// （见该方法的注释），这里必须全字段显式搬运，否则会清掉用户选的字体。
+  ReaderSettings _withAppThemeMode(ReaderSettings settings) {
+    final SettingsStore? store = widget.settings;
+    if (store == null) return settings;
+    return ReaderSettings(
+      fontSize: settings.fontSize,
+      lineHeight: settings.lineHeight,
+      fontFamily: settings.fontFamily,
+      themeMode: store.settings.themeMode,
+      pageMargin: settings.pageMargin,
+    );
+  }
 
   /// 页面底色（`TYP-08`：背景色板 × 夜间映射）。
   Color _pageColor(ThemeData theme) =>
@@ -3971,69 +3935,20 @@ class _ReaderPageState extends State<ReaderPage>
     );
   }
 
-  /// 菜单「操作」里可收纳项是否非空（AI 面板 / 朗读设置任一可用）。
+  /// 菜单「夜间」格：日间 ↔ 夜间快捷开光（只动 themeMode，排版其余不动）。
   ///
-  /// 全不可用时该格**降禁用态**（不消失、点开不是空壳），见 `control_bar.dart`
-  /// 的 `onActions: null` 口径。
-  bool get _hasMoreEntries =>
-      _aiPanelEnabled || widget.ttsSettings != null;
-
-  /// 菜单「操作」列表（mi_like 弹出式抽屉）：AI 助手 / AI 摘要 / 朗读设置。
+  /// 主题三态是**应用级设置**（与设置页「主题模式」同一事实源）：
+  ///  - 已接线 [ReaderPage.settings] 时写回 `SettingsStore`，由 `MReaderApp`
+  ///    重建 `MaterialApp` 整树换色（否则只改本地档位、页面配色不变 = 开关失灵）；
+  ///  - 未接线时退回本地档位，至少本页配色仍可切换。
   ///
-  /// 顶栏的 AI 入口与低频项一并收进这里（§2.122 顶栏只留返回 + 听书）。
-  /// 选中即收抽屉并**立刻**执行动作（不等滑出收口，否则白滞后 ~0.4s）。
-  void _openMoreMenu() {
-    showMiSheet(
-      context: context,
-      title: '操作',
-      builder: (BuildContext sheetContext, VoidCallback close) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (_aiPanelEnabled)
-            MiSettingsRow(
-              key: const Key('reader-ai-panel'),
-              label: 'AI 助手',
-              leading: const Icon(Icons.auto_awesome, size: 22),
-              chevron: false,
-              onTap: () {
-                close();
-                _openAiPanel();
-              },
-            ),
-          if (_summaryEnabled)
-            MiSettingsRow(
-              label: 'AI 摘要',
-              leading: const Icon(Icons.auto_awesome, size: 22),
-              chevron: false,
-              onTap: () {
-                close();
-                _openSummarySheet(SummaryMode.chapter);
-              },
-            ),
-          if (widget.ttsSettings != null)
-            MiSettingsRow(
-              label: '朗读设置',
-              leading: const Icon(Icons.settings_voice, size: 22),
-              chevron: false,
-              onTap: () {
-                close();
-                unawaited(_openTtsSettings());
-              },
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// 菜单「夜间」格：dark ↔ 之前档位的开光（只动 themeMode，排版其余不动）。
-  ///
-  /// 从 dark 切回时回落 **system**（而不是记住前值）：面板里也可选三态，
-  /// 这里是快捷开光，语义取「关掉夜间 = 回到跟随系统」。
+  /// 「夜间 → 日间」直接取 [AppThemeMode.light]，**不回落 system**：系统本身是
+  /// 深色时回落 system 视觉上没有任何变化，等于按了没反应。
   void _toggleNight() {
-    final AppThemeMode next = _settings.themeMode == AppThemeMode.dark
-        ? AppThemeMode.system
-        : AppThemeMode.dark;
+    final AppThemeMode next =
+        _isNight(Theme.of(context)) ? AppThemeMode.light : AppThemeMode.dark;
     _onSettingsChanged(_settings.copyWith(themeMode: next));
+    unawaited(widget.settings?.setThemeMode(next) ?? Future<void>.value());
   }
 
   /// 顶栏右侧听书圆钮（§2.122：耳机 glyph，开读后切停止）。
@@ -4048,7 +3963,9 @@ class _ReaderPageState extends State<ReaderPage>
         key: const Key('reader-control-tts'),
         size: kReaderTopBarButtonSize,
         showShadow: false,
-        color: theme.colorScheme.surfaceContainerHighest,
+        // 顶栏圆钮底色取 mi 灰语言（设置行按压带同色），不再用 M3
+        // `surfaceContainerHighest`（靛蓝种子下偏薰衣草）。
+        color: MiSettingsPalette.pressFor(mode),
         themeMode: mode,
         onPressed: _toggleTts,
         child: Semantics(
@@ -4057,56 +3974,6 @@ class _ReaderPageState extends State<ReaderPage>
         ),
       ),
     );
-  }
-
-  /// 打开朗读设置面板（`TTS-04` 语速 / 音色，`TTS-05` 定时停止）。
-  ///
-  /// 音色列表要问引擎：顺带懒建控制器（未开读过时）再取一次可用音色；
-  /// 引擎侧无实现平台（Linux 等）回空列表 → 面板隐藏音色区（诚实降级）。
-  Future<void> _openTtsSettings() async {
-    final TtsSettingsStore? store = widget.ttsSettings;
-    if (store == null || !mounted || _disposed) return;
-    final List<TtsVoice> voices = await _ensureTts().getVoices();
-    if (!mounted || _disposed) return;
-    // mi_like 抽屉（`showMiSheet`）：标题 / 安全区 / 不透明表面由抽屉统一提供；
-    // 面板内「在线 TTS 配置」push 子页压在抽屉路由之上（抽屉路由自挂宿主，
-    // 子页盖住抽屉体，返回后抽屉仍在）。
-    showMiSheet(
-      context: context,
-      title: '朗读设置',
-      builder: (BuildContext sheetContext, VoidCallback close) =>
-          TtsSettingsSheet(
-        settings: store.value,
-        voices: voices,
-        onChanged: _onTtsSettingsChanged,
-        onlineTts: widget.onlineTts,
-        aiStore: widget.aiStore,
-      ),
-    );
-  }
-
-  /// 面板回传（整份值对象）：逐项 setter 落盘（store 内部等值短路）；
-  /// 语速 / 音色**立即应用**引擎（`TTS-04`①），定时随设定重设（`TTS-05`）。
-  void _onTtsSettingsChanged(TtsSettings next) {
-    final TtsSettingsStore? store = widget.ttsSettings;
-    if (store == null) return;
-    final TtsSettings prev = store.value;
-    // `TTS-07` 引擎切换：先落盘 + 停掉旧朗读、丢弃控制器——下次开读
-    // [_ensureTts] 按新引擎重建（在线引擎的配置修改同理走重建路径）。
-    if (next.engine != prev.engine) {
-      unawaited(store.setEngine(next.engine));
-      unawaited(_dropTtsController(stopFirst: true));
-    }
-    final bool engineChanged = next.rate != prev.rate ||
-        next.followSystemRate != prev.followSystemRate ||
-        next.voiceName != prev.voiceName ||
-        next.voiceLocale != prev.voiceLocale;
-    unawaited(store.setRate(next.rate));
-    unawaited(store.setFollowSystemRate(next.followSystemRate));
-    unawaited(store.setVoice(name: next.voiceName, locale: next.voiceLocale));
-    unawaited(store.setSleepMinutes(next.sleepMinutes));
-    if (next.sleepMinutes != prev.sleepMinutes) _syncSleepTimer();
-    if (engineChanged) unawaited(_applyTtsSettings());
   }
 
   /// 抓「当前位置」创建书签并入列 + 落盘（`TYP-06`）；返回 `null` = 书未就绪。
@@ -4325,9 +4192,8 @@ class _ReaderPageState extends State<ReaderPage>
   /// **恒等**——这类错位测试照绿真机才炸。显式过一次 `RenderBox.globalToLocal`
   /// 把口径钉死在判定框上。
   ///
-  /// 语义不变的邻居：正文链接（`CNT-04`）、图片页点页缩放（`FMT-02`）、
-  /// 长按划词（`AI-02`）各有自己的识别器，赢竞技场后本回调根本不触发，
-  /// 中宫判定不碰它们。
+  /// 语义不变的邻居：正文链接（`CNT-04`）、图片页点页缩放（`FMT-02`）
+  /// 各有自己的识别器，赢竞技场后本回调根本不触发，中宫判定不碰它们。
   void _onContentTapUp(TapUpDetails details) {
     final Offset? down = _chromeTapDownGlobal;
     _chromeTapDownGlobal = null;
@@ -4437,11 +4303,11 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    // 胶囊导航 / 底部六格走 mi_like 明暗配方，与 `_isNight` 同源（实际生效
-    // 的主题亮度，跟随系统时不读 `_settings.themeMode`）。
-    final MiThemeMode readerMiMode = theme.brightness == Brightness.dark
-        ? MiThemeMode.dark
-        : MiThemeMode.light;
+    // 胶囊导航 / 底部六格走 mi_like 明暗配方，与 `_isNight` / 页面底色**同一
+    // 判定**（显式档位优先，跟随系统时读实际生效亮度）。
+    final bool night = _isNight(theme);
+    final MiThemeMode readerMiMode =
+        night ? MiThemeMode.dark : MiThemeMode.light;
     final List<Chapter>? chapters = _chapters;
     final bool ready = _ready && chapters != null && chapters.isNotEmpty;
     // 正文预算与底部读数**只吃系统 inset**，故取 Scaffold **外层**的 MediaQuery。
@@ -4582,12 +4448,10 @@ class _ReaderPageState extends State<ReaderPage>
                               onToc: _openToc,
                               onBookmarks: _openBookmarks,
                               onAppearance: _openAppearance,
-                              onActions:
-                                  _hasMoreEntries ? _openMoreMenu : null,
+                              onAi: _askEnabled ? _openAskSheet : null,
                               onSearch: _openSearch,
                               onNight: _toggleNight,
-                              nightActive:
-                                  _settings.themeMode == AppThemeMode.dark,
+                              nightActive: night,
                             ),
                             if (systemPadding.bottom > 0)
                               Positioned(
@@ -4702,18 +4566,6 @@ class _ReaderPageState extends State<ReaderPage>
     return title.isEmpty ? '第${index + 1}章' : title;
   }
 
-  // ── 划词选区（`AI-02`/`AI-03`；命中与值对象见 selection_overlay.dart）──
-
-  /// 划词可用性：三个 AI 依赖齐备 + `AI-09` ② 全局开关开启
-  /// （任一为 null → 整体禁用，与 [statsService] 同款降级口径）。
-  bool get _selectionEnabled {
-    final ProviderStore? store = widget.aiStore;
-    return store != null &&
-        widget.aiClient != null &&
-        widget.vocabStore != null &&
-        store.prefs.aiEnabled;
-  }
-
   /// 摘要可用性（`AI-04`/`AI-05`）：AI 配置 + 客户端 + 摘要缓存三参齐 +
   /// `AI-09` ② 全局开关开启（任一为 null → 摘要入口整体隐藏）。
   bool get _summaryEnabled {
@@ -4722,35 +4574,6 @@ class _ReaderPageState extends State<ReaderPage>
         widget.aiClient != null &&
         widget.summaryCache != null &&
         store.prefs.aiEnabled;
-  }
-
-  /// AI 分组入口是否可用：**摘要 / 问答 / 人物** 任一可用即渲染该分组按钮
-  /// （`AI-04`~`AI-07` + `AI-09` ② 全局开关；三者全关时分组整体隐藏）。
-  ///
-  /// 前情回顾（`AI-05` ②）**不计入**本判定：它是会话内一次性的提醒入口
-  /// （[_showRecapEntrance]），只在面板内作为附加行出现，不单独撑起分组按钮。
-  bool get _aiPanelEnabled =>
-      _summaryEnabled || _askEnabled || _entitiesEnabled;
-
-  /// 打开 AI 助手面板（`AI-04`~`AI-07` 的分组入口）。
-  ///
-  /// 面板内每行 = 原 AppBar 的一个按钮，回调原样传入（[_openSummarySheet] /
-  /// [_openAskSheet] / [_openEntityPage]），功能与可用性判定完全不变。
-  void _openAiPanel() {
-    showReaderAiPanel(
-      context: context,
-      onSummary: () => _openSummarySheet(SummaryMode.chapter),
-      onAsk: _openAskSheet,
-      onEntities: _openEntityPage,
-      // `AI-05` ②：停读 ≥7 天开书出现的前情回顾入口（会话内一次性）。
-      onRecap: _showRecapEntrance && _summaryEnabled
-          ? () {
-              // 进入回顾后本会话不再提示，故在**开面板前**即复位。
-              setState(() => _showRecapEntrance = false);
-              _openSummarySheet(SummaryMode.recap);
-            }
-          : null,
-    );
   }
 
   /// 递进生成的章文本加载器（`PERF-02`：LRU 未命中才回源，不假设全书常驻）。
@@ -4794,9 +4617,6 @@ class _ReaderPageState extends State<ReaderPage>
 
   /// 跟书问答可用性（`AI-06`）：AI 配置 + 客户端 + 索引存储三参齐 +
   /// `AI-09` ② 全局开关开启（任一为 null → 问答入口整体隐藏）。
-  ///
-  /// 注意与摘要不同：**不因 selectionOnly 隐藏入口**——`AI-09` ③ 要求
-  /// 「明确标注为受限」，受限状态由面板内展示（`ask-scope` 行）。
   bool get _askEnabled {
     final ProviderStore? store = widget.aiStore;
     return store != null &&
@@ -4822,8 +4642,12 @@ class _ReaderPageState extends State<ReaderPage>
     );
   }
 
-  /// 打开问答面板（`AI-06` / F5：输入 → 检索 → 流式 → 引用跳转）。
-  void _openAskSheet() {
+  /// 打开 AI 对话面板（`AI-06` / F5：输入 → 检索 → 流式 → 引用跳转）。
+  ///
+  /// 入口从旧「操作」菜单的四行功能列表简化为**对话栏**：问答是主界面，
+  /// 摘要在空态作为快捷建议出现（摘要 / 人物 / 回顾仍可达，不丢功能）。
+  Future<void> _openAskSheet() async {
+    if (_openingAiChat) return;
     final ProviderStore? store = widget.aiStore;
     final AiClient? client = widget.aiClient;
     final List<Chapter>? chapters = _chapters;
@@ -4834,18 +4658,62 @@ class _ReaderPageState extends State<ReaderPage>
         chapters.isEmpty) {
       return;
     }
-    showAskSheet(
-      context,
-      aiStore: store,
-      aiClient: client,
-      ensureIndex: _ensureRagIndex,
-      loadText: _summaryTextAt,
-      // 关面板由 [showAskSheet] 内部经抽屉 `close()` 收口（滑出动画后摘路由），
-      // 这里只负责跳转（跳转链路复用 `_jumpToSearchHit` 的段落级对齐）。
-      onJump: (SearchHit hit, String query) {
-        unawaited(_jumpToSearchHit(hit, query));
-      },
-    );
+    _openingAiChat = true;
+    try {
+      // 按书加载历史（无存储 = 退回本页内存；读盘失败 store 自己回空表）。
+      final AiChatHistoryStore? historyStore = widget.aiChatHistory;
+      if (historyStore != null) {
+        final List<AiChatTurn> loaded =
+            await historyStore.load(widget.record.bookId);
+        if (!mounted || _disposed) return;
+        _aiChatHistory
+          ..clear()
+          ..addAll(loaded);
+      }
+      if (!mounted || _disposed) return;
+      showAskSheet(
+        context,
+        aiStore: store,
+        aiClient: client,
+        ensureIndex: _ensureRagIndex,
+        loadText: _summaryTextAt,
+        // Agent 上下文行：书名 / 当前章 / 已读进度（与顶栏、读数同源）。
+        bookTitle: widget.record.title,
+        chapterTitle: _liveChapterTitle,
+        progressPercent: _livePercent,
+        history: _aiChatHistory,
+        onHistoryChanged: (List<AiChatTurn> history) {
+          _aiChatHistory
+            ..clear()
+            ..addAll(history);
+          final AiChatHistoryStore? persist = widget.aiChatHistory;
+          if (persist != null) {
+            unawaited(persist
+                .save(widget.record.bookId, history)
+                .catchError((Object _) {}));
+          }
+        },
+        // 关面板由 [showAskSheet] 内部经抽屉 `close()` 收口（滑出动画后摘路由），
+        // 这里只负责跳转（跳转链路复用 `_jumpToSearchHit` 的段落级对齐）。
+        onJump: (SearchHit hit, String query) {
+          unawaited(_jumpToSearchHit(hit, query));
+        },
+        // 空态快捷建议：保留旧 AI 面板的摘要 / 人物 / 回顾入口。
+        onSummary: _summaryEnabled
+            ? () => _openSummarySheet(SummaryMode.chapter)
+            : null,
+        onEntities: _entitiesEnabled ? _openEntityPage : null,
+        // `AI-05` ②：停读 ≥7 天开书出现的前情回顾入口（会话内一次性）。
+        onRecap: _showRecapEntrance && _summaryEnabled
+            ? () {
+                setState(() => _showRecapEntrance = false);
+                _openSummarySheet(SummaryMode.recap);
+              }
+            : null,
+      );
+    } finally {
+      _openingAiChat = false;
+    }
   }
 
   // ── 段落朗读（`TTS-01`/`TTS-02`，M3-T06）──────────────────────────────
@@ -5292,189 +5160,6 @@ class _ReaderPageState extends State<ReaderPage>
     ));
   }
 
-  /// 渲染文本空间的纯文本（偏移与 [RenderParagraph] 位置对齐：
-  /// placeholder 计 1、不吞语义标签）。
-  String _renderTextOf(ParagraphHit hit) =>
-      hit.render.text.toPlainText(includeSemanticsLabels: false);
-
-  /// 长按起手：命中段落 → 词级选区 + 操作条；点在空白 / 标题上清选区。
-  void _onSelectionStart(Offset global) {
-    final ParagraphHit? hit = findParagraphAt(context, global);
-    if (hit == null) {
-      _clearSelection();
-      return;
-    }
-    final TextPosition pos =
-        hit.render.getPositionForOffset(hit.render.globalToLocal(global));
-    final TextRange range = hit.render.getWordBoundary(pos);
-    final String text = _renderTextOf(hit);
-    final ({int start, int end}) word = normalizeWordRange(
-      text,
-      range.start,
-      range.end,
-      pos.offset,
-    );
-    if (word.start >= word.end) {
-      _clearSelection();
-      return;
-    }
-    _selHit = hit;
-    _selAnchor = word;
-    _applySelRange(hit, word);
-  }
-
-  /// 拖拽扩展：以起手词为锚，向指针处的词边界取 min/max 合并。
-  void _onSelectionMove(Offset global) {
-    final ParagraphHit? hit = _selHit;
-    final ({int start, int end})? anchor = _selAnchor;
-    if (hit == null || anchor == null || !hit.render.attached) return;
-    final TextPosition pos =
-        hit.render.getPositionForOffset(hit.render.globalToLocal(global));
-    final TextRange range = hit.render.getWordBoundary(pos);
-    final String text = _renderTextOf(hit);
-    final ({int start, int end}) word = normalizeWordRange(
-      text,
-      range.start,
-      range.end,
-      pos.offset,
-    );
-    final int start = math.min(anchor.start, word.start);
-    final int end = math.max(anchor.end, word.end);
-    if (start >= end) return;
-    _applySelRange(hit, (start: start, end: end));
-  }
-
-  /// 起手结束：保留选区与操作条（没选上则收尾清场）。
-  void _onSelectionEnd() {
-    _selHit = null;
-    _selAnchor = null;
-    if (_selection == null) _clearSelection();
-  }
-
-  /// 把 [range] 写入选区状态（范围未变则不 rebuild——拖拽逐帧移动只在
-  /// 跨词 / 跨字时才标脏）。
-  void _applySelRange(ParagraphHit hit, ({int start, int end}) range) {
-    final ParaSelection? cur = _selection;
-    if (cur != null &&
-        cur.chapterHref == hit.href &&
-        cur.paraIndex == hit.paraIndex &&
-        cur.start == range.start &&
-        cur.end == range.end) {
-      return;
-    }
-    final Rect? rect = _selRectFor(hit, range);
-    if (rect == null) return;
-    final String snapshot = _renderTextOf(hit)
-        .substring(range.start, range.end)
-        .replaceAll('\uFFFC', '')
-        .trim();
-    if (snapshot.isEmpty) return;
-    setState(() {
-      _selection = ParaSelection(
-        chapterHref: hit.href,
-        paraIndex: hit.paraIndex,
-        start: range.start,
-        end: range.end,
-        text: snapshot,
-      );
-      _selectionRect = rect;
-    });
-  }
-
-  /// 选区盒 → 视口 Stack 局部坐标（操作条钉位用；多行取包围盒）。
-  Rect? _selRectFor(ParagraphHit hit, ({int start, int end}) range) {
-    final List<TextBox> boxes = hit.render.getBoxesForSelection(
-      TextSelection(baseOffset: range.start, extentOffset: range.end),
-    );
-    if (boxes.isEmpty) return null;
-    Rect rect = boxes.first.toRect();
-    for (final TextBox box in boxes.skip(1)) {
-      rect = rect.expandToInclude(box.toRect());
-    }
-    final RenderBox? stack = _viewportBox();
-    if (stack == null) return null;
-    final Offset local =
-        stack.globalToLocal(hit.render.localToGlobal(rect.topLeft));
-    return local & rect.size;
-  }
-
-  /// 清选区（起手点空 / 关闭按钮 / 滚动与翻页起手；无选区时零开销）。
-  void _clearSelection() {
-    _selHit = null;
-    _selAnchor = null;
-    if (_selection == null && _selectionRect == null) return;
-    setState(() {
-      _selection = null;
-      _selectionRect = null;
-    });
-  }
-
-  /// 选区操作条（[_selection] 非空时钉在选区上方；顶到边则落到下方）。
-  Widget _buildSelectionBar() {
-    final Rect rect = _selectionRect ?? Rect.zero;
-    const double barW = 200;
-    const double barH = 44;
-    double left = rect.center.dx - barW / 2;
-    final double viewW = _viewportWidth;
-    if (viewW > 0) {
-      left = left.clamp(8.0, math.max(8.0, viewW - barW - 8));
-    } else if (left < 8) {
-      left = 8;
-    }
-    double top = rect.top - barH - 8;
-    if (top < 8) top = rect.bottom + 8;
-    return Positioned(
-      left: left,
-      top: top,
-      child: SelectionActionBar(
-        onTranslate: () => _openSelectionSheet(SelectionAiMode.translate),
-        onExplain: () => _openSelectionSheet(SelectionAiMode.explain),
-        onClear: _clearSelection,
-      ),
-    );
-  }
-
-  /// 打开划词面板（`AI-09`：最保守模式只发选文，否则带前后段落上下文）。
-  void _openSelectionSheet(SelectionAiMode mode) {
-    final ParaSelection? sel = _selection;
-    final ProviderStore? store = widget.aiStore;
-    final AiClient? client = widget.aiClient;
-    final VocabStore? vocab = widget.vocabStore;
-    if (sel == null || store == null || client == null || vocab == null) {
-      return;
-    }
-    String? before;
-    String? after;
-    if (!store.prefs.selectionOnly) {
-      final List<Chapter>? chapters = _chapters;
-      final int ci =
-          chapters?.indexWhere((Chapter c) => c.href == sel.chapterHref) ?? -1;
-      if (ci >= 0) {
-        final List<String>? paras = _cache.peek(ci)?.paragraphList;
-        if (paras != null) {
-          if (sel.paraIndex > 0 && sel.paraIndex - 1 < paras.length) {
-            before = plainParagraphText(paras[sel.paraIndex - 1]);
-          }
-          if (sel.paraIndex + 1 < paras.length) {
-            after = plainParagraphText(paras[sel.paraIndex + 1]);
-          }
-        }
-      }
-    }
-    showSelectionAiSheet(
-      context,
-      mode: mode,
-      selection: sel,
-      aiStore: store,
-      aiClient: client,
-      vocabStore: vocab,
-      bookId: widget.record.bookId,
-      bookTitle: widget.record.title,
-      before: before,
-      after: after,
-    );
-  }
-
   /// 正文容器。
   ///
   /// [systemPadding] / [systemTextScaler] 必须取自 **Scaffold 外层**的 MediaQuery
@@ -5549,11 +5234,9 @@ class _ReaderPageState extends State<ReaderPage>
     );
     final Color pageColor = _pageColor(theme);
 
-    // 分页模式的标题 / 占位样式（与测量同源：_headingHeightOf / _headingWidget）。
-    _headingTextStyle = theme.textTheme.titleMedium?.copyWith(
-      fontWeight: FontWeight.bold,
-      color: bodyStyle.color,
-    );
+    // 章标题样式（与测量同源：_headingHeightOf / _headingWidget）：正文样式 ×1.3
+    // + 加粗（`resolveHeadingStyle`，2026-12-01 章节标题放大改版）。
+    _headingTextStyle = resolveHeadingStyle(bodyStyle);
     _placeholderTextStyle = theme.textTheme.bodySmall
         ?.copyWith(color: bodyStyle.color?.withValues(alpha: 0.6));
 
@@ -5605,9 +5288,6 @@ class _ReaderPageState extends State<ReaderPage>
           textScaleFactor: systemTextScaler.scale(1.0),
         ));
         _ensureController();
-        // 划词操作条（选区非空时钉在选区上方——构建期算好，按层序插入）。
-        final Widget? selBar =
-            _selection != null ? _buildSelectionBar() : null;
         return Padding(
           // **只让顶部**（让系统状态栏）；底部一律不加，见下。
           //
@@ -5708,24 +5388,6 @@ class _ReaderPageState extends State<ReaderPage>
                   ),
                 ),
               ),
-              // `AI-02`/`AI-03`：划词手势层——只注册长按族（不拦 tap /
-              // 滚动拖拽 / 翻页横滑，arena 竞争照常）；translucent 让下方
-              // 滚动体与链接照常参与命中。恢复遮罩盖在其上（恢复期不选词）。
-              if (_selectionEnabled)
-                Positioned.fill(
-                  child: GestureDetector(
-                    key: const Key('reader-selection-gesture'),
-                    behavior: HitTestBehavior.translucent,
-                    onLongPressStart: (LongPressStartDetails d) =>
-                        _onSelectionStart(d.globalPosition),
-                    onLongPressMoveUpdate: (LongPressMoveUpdateDetails d) =>
-                        _onSelectionMove(d.globalPosition),
-                    onLongPressEnd: (LongPressEndDetails d) =>
-                        _onSelectionEnd(),
-                    // 无子则代理盒零尺寸、永不命中——铺满当命中面。
-                    child: const SizedBox.expand(),
-                  ),
-                ),
               // 开书首跳校正全程遮罩——中间跳转不可见，[_finishRestore] 撤除。
               // opaque 手势层顺带吞掉恢复期间的拖动，防止用户滚动与 `jumpTo`
               // 校正互相打架。
@@ -5739,12 +5401,14 @@ class _ReaderPageState extends State<ReaderPage>
                       // `TYP-08` 验收③：遮罩底色跟页面底色——纯黑 / 夜间背景时
                       // 不得闪白底。
                       color: pageColor,
-                      child: const Center(child: CircularProgressIndicator()),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          color: MiColors.accent,
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              // `AI-02`/`AI-03`：选区操作条（层序：恢复遮罩之上、亮度遮罩之下）。
-              ?selBar,
               // `TYP-08` 验收①：应用内亮度遮罩——黑色叠加层，不透明度
               // `1 - brightness`；拖动即生效（实时），由外观面板持久化（保留）。
               if (_brightness < ReadingPrefs.maxBrightness)
@@ -5890,17 +5554,15 @@ class _ReaderPageState extends State<ReaderPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          // 标题左对齐加粗、无横线（`TYP-04`）；颜色随背景色板（TYP-08 对比度 /
+          // 标题左对齐加粗、无横线（`TYP-04`）+ 字号 = 正文 ×1.3
+          // （`resolveHeadingStyle` 与分页路径同源）；颜色随背景色板（TYP-08 对比度 /
           // 夜间无白底）。章间空行由本块外层 Padding（top 16 + 上一章 bottom 24）
           // 提供，分页路径则挂在标题块顶部 [_kHeadingGapTop]——两条路径都保证
           // 章与章隔开。
           Text(
             heading,
             textAlign: TextAlign.left,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: bodyStyle.color,
-            ),
+            style: resolveHeadingStyle(bodyStyle),
           ),
           const SizedBox(height: _kHeadingGapBottom),
           for (int p = 0; p < paragraphs.length; p++)
@@ -5916,8 +5578,7 @@ class _ReaderPageState extends State<ReaderPage>
                 active: _speaking?.chapterIndex == index &&
                     _speaking?.paraIndex == p,
                 child: InlineParagraph(
-                  // `AI-02`/`AI-03`：段落 key 供 findParagraphAt 命中（划词起点），
-                  // selection 叠选区底色（与分页 PageContent 同款投影）。
+                  // `TTS-01`：段落 key 供朗读起点命中（findParagraphAt）。
                   key: paragraphKey(chapter.href, p),
                   text: withFirstLineIndent(paragraphs[p]),
                   style: bodyStyle,
@@ -5926,7 +5587,6 @@ class _ReaderPageState extends State<ReaderPage>
                   // CNT-06 验收②：搜索跳转后关键词高亮（空 = 不高亮）。
                   highlightQuery:
                       _searchHighlight.isEmpty ? null : _searchHighlight,
-                  selection: _paraSelection(chapter.href, p),
                 ),
               ),
             ),
@@ -6037,7 +5697,10 @@ class _ImagePageState extends State<_ImagePage> {
           child: SizedBox(
             width: 32,
             height: 32,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: MiColors.accent,
+            ),
           ),
         ),
       );
@@ -6237,7 +5900,7 @@ class _CoverSkeletonState extends State<_CoverSkeleton>
 }
 
 /// 直供路径的正文占位骨架（灰条版）：书源 / 章节表未就绪且**无封面幕布**
-///（深链 / 生词本直进，`_skeletonCover` 恒 false）时铺在正文区。
+///（深链直进，`_skeletonCover` 恒 false）时铺在正文区。
 ///
 /// 书架「点击即开书」路径的视觉主体是 [_CoverSkeleton]（封面幕布，盖整页），
 /// 本组件只服务直供路径的正文早退分支。极轻的呼吸动画示意「正在加载」。

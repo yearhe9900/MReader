@@ -21,7 +21,24 @@
 | `rrk-pdf` | PDF：L1 文本抽取/重排 + L2 光栅 |
 | `rrk-kernel` | 会话编排（句柄表 + 格式注册 + 生命周期；`BookKind` 分流重排/页级） |
 
-**同步点**：上游 `rust_reader_kernel@3c61d88`（`281970a..3c61d88` 共 25 提交，
+**同步点**：上游 `rust_reader_kernel@1166e82`（`3c61d88..1166e82`，
+2026-12-08「ABI 14」批次）。要点：
+
+- **样式扩展**：`StyleFlags` 新增 `UNDERLINE` / `STRIKETHROUGH` /
+  `SUPERSCRIPT` / `SUBSCRIPT`；`<pre>` 保留原始空格、缩进与换行；
+  EPUB/MOBI 图片块自动补 `size_hint`。
+- **大文件指纹稀疏采样**：> 4 MiB 改为「长度 + 头 / 中 / 尾各 64 KiB」，
+  RLAY schema 4、内容缓存 RRKM schema 3；旧缓存自动失效重算一次。
+- **排版层新能力在 vendored 集合之外**：段落间距 / 字间距 / 页边距 setter、
+  字体字节注册、选区矩形（`rrk_rects_for_range`）都落在 `rrk-layout` /
+  `rrk-ffi` / `bindings`；宿主走 FRB，**桥面不变、无需 codegen**。
+- **依赖边**：`rrk-epub` / `rrk-mobi` 新增 `rrk-image`（图片尺寸探测）；
+  `rust/Cargo.lock` 同步两条依赖边。`rrk-kernel` 仅 codec 一处同步调整。
+- 验证：`cargo test --workspace` 全绿（14 crate + 桥 + kf8 gate，含
+  `pre_preserves_lines_and_indentation` / `inline_extended_style_flags` /
+  `fingerprint_sample_ranges_are_in_bounds` 等新回归）。
+
+前一同步点：上游 `rust_reader_kernel@3c61d88`（`281970a..3c61d88` 共 25 提交，
 2026-11-04~11-10「独立代码深审」批次 1~5）。要点：
 
 - **批次 5 按需读取**（新增 `rrk-source`）：`ByteSource`（`FileSource` seek+read /

@@ -10,7 +10,7 @@
 // reader 侧的跟随滚动汇入既有 `(章节索引, 章内位置)` 模型，不产生第二套真值。
 import 'dart:async';
 
-import '../reader/selection_overlay.dart' show plainParagraphText;
+import '../reader/paragraph_probe.dart' show plainParagraphText;
 import 'tts_engine.dart';
 
 /// 段落朗读控制器（引擎 + 章内容加载器注入，纯 Dart 可单测）。

@@ -66,6 +66,18 @@ class MiGradientBlurProfile {
   /// 低于该 σ 的模糊段**不绘制**（= [MiTransparencyTokens.minVisibleSigma]）。
   static const double minVisibleSigma = MiTransparencyTokens.minVisibleSigma;
 
+  /// 作用区底缘以下**额外向下羽化**的高度（dp）= 16。
+  ///
+  /// 配方来源：Telegram iOS 26 风格「渐进毛玻璃 + 轻透色罩」边缘过渡指南
+  /// 的实测值（外部项目真机验证，作交叉参考）—— 顶部遮罩高度 = 顶栏总高
+  /// **+ 18px**，让磨砂与压色在栏底之下再向下渐隐一段，内容穿过栏底时读不出
+  /// 「曲线到此为止」的交界。本库取 **14dp**（在指南值基础上按本库需要收紧）。
+  ///
+  /// 实现与盒高拉伸同一机制：σ 阶梯（及顶栏压色渐变的归一化坐标）整体拉伸
+  /// 到「作用区 + 14dp」处归零 —— 形状固定、范围跟着走，作用区的**布局**
+  /// 声明值不变（多出来的 14dp 只是绘制溢出，见 `MiGradientBlur`）。
+  static const double edgeFeather = 14.0;
+
   /// 8 段定 σ 阶梯：段位 / 段高是几何（见 [_tops] / [_heights]），每段的 σ
   /// 逐档取自 [MiTransparencyTokens.blurSigmaRamp]（度量控制点分段线性插值）。
   ///
@@ -126,11 +138,11 @@ class MiGradientBlurProfile {
 /// | 155       | ≈0.4        | 0.5          |
 /// | ≥162      | 0           | 0            |
 ///
-/// 即 **平台段 8.5dp 到 35dp，此后线性衰减、158dp 归零**——胶囊行底
-/// （152dp）之后还有约 6dp 的羽化带，不是硬切（胶囊正下方的横幅文字
-/// 仍轻微发虚、再往下才锐利；暗色素材 155dp 处横幅上缘实测 σ0.4dp）。
-/// 佐证：亮色左右缘独立拟合、暗色右缘弱样本、以及滚动帧里横幅上缘穿过
-/// 玻璃区时的宽度变化（502…514dp 处 1.4px、482dp 处 3.5px）指向同一曲线。
+/// 原始拟合为 **平台段 8.5dp 到 35dp，此后线性衰减、158dp 归零**；与用户
+/// 提供的 HyperOS 参考图对照后，原值在实际页面显得过糊，当前渲染曲线按
+/// 0.647 比例回调至平台段 5.5dp（范围与衰减形状不变）。原始采样仍作为曲线
+/// 形状依据，当前强度是观感校准值，不是新一轮像素测量。胶囊行底（152dp）
+/// 后仍保留约 6dp 的尾段羽化，不硬切。
 ///
 /// ⚠️ 旧口径「头部区是恒定 σ、胶囊底硬切」出自 884×1920 低清素材，
 /// 受视频压缩软化与分辨率限制不可分辨渐变；本轮原生素材推翻该结论。
@@ -138,7 +150,7 @@ class MiGradientBlurProfile {
 class MiHeaderBlurProfile {
   const MiHeaderBlurProfile._();
 
-  /// 平台段 σ（dp）= [MiTransparencyTokens.blurSigmaHeaderTop]（8.5）。
+  /// 平台段 σ（dp）= [MiTransparencyTokens.blurSigmaHeaderTop]（5.5，参考图对照回调值）。
   static const double sigma = MiTransparencyTokens.blurSigmaHeaderTop;
 
   /// 曲线从栏顶到完全清晰的**名义**跨度（dp）= 158。

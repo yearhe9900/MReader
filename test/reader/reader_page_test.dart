@@ -22,6 +22,7 @@ import 'package:mreader/reader/pagination/paged_scroller.dart';
 import 'package:mreader/reader/progress_store.dart';
 import 'package:mreader/reader/reader_page.dart';
 import 'package:mreader/reader/reading_progress.dart';
+import 'package:mreader/ui/content_kit.dart';
 import 'package:mreader/ui/mi_like_ui/mi_like_ui.dart';
 
 import 'reader_harness.dart';
@@ -261,7 +262,7 @@ void main() {
       await tester.tap(find.byKey(const Key('reader-toc')));
       await tester.pumpAndSettle();
 
-      expect(find.byType(ListTile), findsNWidgets(3));
+      expect(find.byType(ContentRow), findsNWidgets(3));
 
       // 壳层是 mi_like 弹出式抽屉（`MiBottomSheet`），不是 Material bottom sheet
       // （2026-11 拍板：目录 / 设置 / 更多从玻璃 GlassSheet 换 MiBottomSheet）。
@@ -271,16 +272,16 @@ void main() {
       // `MiPopupHost` 渲染（与占位分支为兄弟），类型不再是行的祖先。
       expect(
         find.ancestor(
-          of: find.byType(ListTile),
+          of: find.byType(ContentRow),
           matching: find.byKey(MiBottomSheet.surfaceKey),
         ),
         findsWidgets,
       );
       // 当前章（第 1 章）高亮
       expect(
-          tester.widget<ListTile>(find.byType(ListTile).at(0)).selected, isTrue);
+          tester.widget<ContentRow>(find.byType(ContentRow).at(0)).selected, isTrue);
       expect(
-          tester.widget<ListTile>(find.byType(ListTile).at(2)).selected, isFalse);
+          tester.widget<ContentRow>(find.byType(ContentRow).at(2)).selected, isFalse);
 
       // 点击第 3 项 → 跳到第 3 章
       await tester.tap(find.text('第三章'));
@@ -289,7 +290,7 @@ void main() {
       await tester.pumpAndSettle(); // 收敛滚动落点
 
       // 弹窗关闭、正文滚到第三章、副标题显示「第3章」
-      expect(find.byType(ListTile), findsNothing);
+      expect(find.byType(ContentRow), findsNothing);
       expect(chapterHeading('第三章'), findsOneWidget);
       expect(find.textContaining('第3章'), findsWidgets);
     });

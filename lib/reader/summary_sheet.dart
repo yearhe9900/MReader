@@ -17,8 +17,18 @@ import '../ai/recap.dart';
 import '../ai/summarize.dart';
 import '../ai/summary_cache.dart';
 import '../model/chapter.dart';
+import '../ui/content_kit.dart';
 import '../ui/mi_like_ui/mi_like_ui.dart'
-    show MiDialog, MiDialogAction, MiDialogActionStyle, MiSnackbar, showMiDialog;
+    show
+        MiButton,
+        MiButtonVariant,
+        MiColors,
+        MiDialog,
+        MiDialogAction,
+        MiDialogActionStyle,
+        MiSnackbar,
+        MiTheme,
+        showMiDialog;
 import '../ui/mi_sheet.dart';
 
 /// 面板模式（`AI-04` 章节 / `AI-05` 全书 / `AI-05` 前情回顾）。
@@ -464,55 +474,39 @@ class _SummarySheetState extends State<_SummarySheet> {
     );
   }
 
-  /// 模式切换行（三选；TextButton 形制避免玻璃弹层里的 Chip 断言依赖）。
+  /// 模式切换行（三选；mi_like 胶囊分段——原 `TextButton` 下划线文字钮
+  /// 退场；生成中禁切同原 disabled 口径，段带测试 key）。
   Widget _buildModeRow(ThemeData theme) {
-    Widget chip(SummaryMode mode, String label) {
-      final bool selected = mode == _mode;
-      return TextButton(
-        key: Key('summary-mode-${mode.name}'),
-        style: TextButton.styleFrom(
-          foregroundColor: selected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.onSurfaceVariant,
-          visualDensity: VisualDensity.compact,
+    return MiSegmented<SummaryMode>(
+      segments: <MiSegment<SummaryMode>>[
+        MiSegment<SummaryMode>(
+          key: const Key('summary-mode-chapter'),
+          value: SummaryMode.chapter,
+          label: '章节摘要',
         ),
-        onPressed: _running ? null : () => _switchMode(mode),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-            decoration: selected ? TextDecoration.underline : null,
-          ),
+        MiSegment<SummaryMode>(
+          key: const Key('summary-mode-book'),
+          value: SummaryMode.book,
+          label: '全书摘要',
         ),
-      );
-    }
-
-    return Row(
-      children: <Widget>[
-        chip(SummaryMode.chapter, '章节摘要'),
-        chip(SummaryMode.book, '全书摘要'),
-        chip(SummaryMode.recap, '前情回顾'),
+        MiSegment<SummaryMode>(
+          key: const Key('summary-mode-recap'),
+          value: SummaryMode.recap,
+          label: '前情回顾',
+        ),
       ],
+      value: _mode,
+      onChanged: (SummaryMode next) {
+        if (_running) return;
+        _switchMode(next);
+      },
+      themeMode: MiTheme.modeOf(context),
+      maxItemWidth: 120,
     );
   }
 
-  /// 长度档行（`AI-04` 可指定长度）。
+  /// 长度档行（`AI-04` 可指定长度；mi_like 胶囊分段，段带测试 key）。
   Widget _buildLengthRow(ThemeData theme) {
-    Widget chip(int chars) {
-      final bool selected = chars == _length;
-      return TextButton(
-        key: Key('summary-length-$chars'),
-        style: TextButton.styleFrom(
-          foregroundColor: selected
-              ? theme.colorScheme.primary
-              : theme.colorScheme.onSurfaceVariant,
-          visualDensity: VisualDensity.compact,
-        ),
-        onPressed: _running ? null : () => _selectLength(chars),
-        child: Text('$chars 字'),
-      );
-    }
-
     return Row(
       children: <Widget>[
         Text(
@@ -520,9 +514,24 @@ class _SummarySheetState extends State<_SummarySheet> {
           style: theme.textTheme.bodySmall
               ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
-        chip(100),
-        chip(200),
-        chip(500),
+        const SizedBox(width: 8),
+        MiSegmented<int>(
+          segments: <MiSegment<int>>[
+            for (final int chars in const <int>[100, 200, 500])
+              MiSegment<int>(
+                key: Key('summary-length-$chars'),
+                value: chars,
+                label: '$chars 字',
+              ),
+          ],
+          value: _length,
+          onChanged: (int next) {
+            if (_running) return;
+            _selectLength(next);
+          },
+          themeMode: MiTheme.modeOf(context),
+          maxItemWidth: 100,
+        ),
       ],
     );
   }
@@ -599,10 +608,13 @@ class _SummarySheetState extends State<_SummarySheet> {
   Widget _statusRow(ThemeData theme, String label) {
     return Row(
       children: <Widget>[
-        const SizedBox(
+        SizedBox(
           width: 16,
           height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: MiColors.accent,
+          ),
         ),
         const SizedBox(width: 8),
         Text(
@@ -614,48 +626,63 @@ class _SummarySheetState extends State<_SummarySheet> {
   }
 
   /// 操作行：停止 / 生成·继续 / 重新生成 / 复制 / 关闭（按状态出现）。
+  ///
+  /// mi_like 胶囊三形态（tonal / filled / text），Material `TextButton`
+  /// 退场；key 语义不变（测试按 key 定位）。
   Widget _buildActions(ThemeData theme) {
     return Row(
       children: <Widget>[
         if (_running)
-          TextButton.icon(
+          MiButton(
             key: const Key('summary-stop'),
+            label: '停止',
+            icon: const Icon(Icons.stop),
+            variant: MiButtonVariant.tonal,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _stop,
-            icon: const Icon(Icons.stop, size: 18),
-            label: const Text('停止'),
           ),
         if (!_running && _mode != SummaryMode.chapter && _canRetry)
-          TextButton.icon(
+          MiButton(
             key: const Key('summary-generate'),
+            label: _out.isEmpty ? '生成' : '重新生成',
+            icon: const Icon(Icons.auto_awesome),
+            variant: MiButtonVariant.filled,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _start,
-            icon: const Icon(Icons.auto_awesome, size: 18),
-            label: Text(_out.isEmpty ? '生成' : '重新生成'),
           ),
         if (!_running && _mode == SummaryMode.chapter && _canRetry)
-          TextButton.icon(
+          MiButton(
             key: const Key('summary-generate'),
+            label: _doneOk || _fromCache ? '重新生成' : '生成',
+            icon: const Icon(Icons.refresh),
+            variant: MiButtonVariant.filled,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _regenerate,
-            icon: const Icon(Icons.refresh, size: 18),
-            label: Text(_doneOk || _fromCache ? '重新生成' : '生成'),
           ),
         if (!_running && (_err != null || _emptyDone) && _canRetry)
-          TextButton.icon(
+          MiButton(
             key: const Key('summary-retry'),
+            label: '重试',
+            icon: const Icon(Icons.replay),
+            variant: MiButtonVariant.tonal,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _start,
-            icon: const Icon(Icons.replay, size: 18),
-            label: const Text('重试'),
           ),
         if (_doneOk)
-          TextButton.icon(
+          MiButton(
             key: const Key('summary-copy'),
+            label: '复制',
+            icon: const Icon(Icons.copy),
+            variant: MiButtonVariant.tonal,
+            themeMode: MiTheme.modeOf(context),
             onPressed: _copy,
-            icon: const Icon(Icons.copy, size: 18),
-            label: const Text('复制'),
           ),
         const Spacer(),
-        TextButton(
+        MiButton(
+          label: '关闭',
+          variant: MiButtonVariant.text,
+          themeMode: MiTheme.modeOf(context),
           onPressed: () => Navigator.of(context).maybePop(),
-          child: const Text('关闭'),
         ),
       ],
     );

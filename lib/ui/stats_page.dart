@@ -2,7 +2,9 @@
 //
 // 形制（`UI-04` 红线）：mi_like 壳（[MiTopBar] 顶栏 + Mi 页底色）承载不透明正文，
 // 总览卡片与设置行**一律不透明**——统计图表 / 卡片 / 列表行绝不进玻璃
-// （PRD §6.2 / §11.2：仅操作按钮 / 弹窗 / 菜单可用玻璃）。
+// （PRD §6.2 / §11.2：仅操作按钮 / 弹窗 / 菜单可用玻璃）；卡片容器 / 行 /
+// 分段器与设置页同一套 mi_like 语言（[SettingsGroupCard] + `content_kit.dart`
+// ，卡间距 14 由卡片自带，不再另插分隔空隙）。
 //
 // 状态管理：`StatefulWidget` + `setState` + [StatsService] 监听回调
 // （§15.5 禁 Riverpod / Provider）；服务实例由组合根经 `HomeShell` 注入。
@@ -107,7 +109,11 @@ class _StatsPageState extends State<StatsPage> {
             children: <Widget>[
               Positioned.fill(
                 child: !service.isLoaded
-                    ? const Center(child: CircularProgressIndicator())
+                    ? Center(
+                        child: CircularProgressIndicator(
+                          color: MiColors.accent,
+                        ),
+                      )
                     : AppContentConstraints(
                         child: ListView(
                         padding: const EdgeInsets.fromLTRB(
@@ -121,26 +127,22 @@ class _StatsPageState extends State<StatsPage> {
                             overview: service.overview,
                             sinceDay: service.sinceDay,
                           ),
-                          const SizedBox(height: 12),
                           PeriodBarChart(
                             sessions: service.sessions,
                             sinceDay: service.sinceDay,
                             onTapBar: _openDrill,
                           ),
-                          const SizedBox(height: 12),
                           ReadingHeatmap(
                             sessions: service.sessions,
                             sinceDay: service.sinceDay,
                             onTapDay: _openDayDetail,
                           ),
-                          const SizedBox(height: 12),
                           BookRankCard(
                             sessions: service.sessions,
                             sinceDay: service.sinceDay,
                             repository: widget.repository,
                             onTapBook: _openBookStats,
                           ),
-                          const SizedBox(height: 12),
                           StreakCard(
                             streak: computeStreak(
                               service.sessions,
@@ -148,7 +150,6 @@ class _StatsPageState extends State<StatsPage> {
                               now: DateTime.now(),
                             ),
                           ),
-                          const SizedBox(height: 12),
                           SettingsGroupCard(
                             header: '统计设置',
                             children: <Widget>[
