@@ -63,6 +63,7 @@ import 'book_card.dart';
 import 'book_detail_page.dart';
 import 'glass_kit.dart';
 import 'glass_nav_host.dart' show navThemeModeOf;
+import 'mi_sheet.dart';
 import 'mi_like_ui/mi_like_ui.dart'
     show
         MiColors,
@@ -203,6 +204,9 @@ class ShelfPageState extends State<ShelfPage>
   int _importDone = 0;
   int _importTotal = 0;
   bool _importCancelRequested = false;
+
+  /// 分组重命名输入控制器（与 State 同生命周期，避免弹层关闭转场期间被释放）。
+  TextEditingController? _groupRenameCtrl;
 
   /// 防重复开书：覆盖 **push → 关书**（`route.popped` 即释放）——防连点叠两个
   /// 阅读页；关书即释放，之后首点不被吞。
@@ -373,6 +377,7 @@ class ShelfPageState extends State<ShelfPage>
     _searchAnim.dispose();
     _searchController.dispose();
     _searchFocus.dispose();
+    _groupRenameCtrl?.dispose();
     super.dispose();
   }
 
@@ -707,6 +712,7 @@ class ShelfPageState extends State<ShelfPage>
             repository: widget.repository,
             coverStore: widget.coverStore,
             deletionService: _deletionService,
+            statsService: widget.statsService,
             // 详情页「分组」行（`P2-02`）改的是书架布局，故注入同一个共享实例。
             shelfLayout: widget.shelfLayout,
             onOpenBook: _openBook,
@@ -1160,6 +1166,110 @@ class ShelfPageState extends State<ShelfPage>
   ///   标签行、无「再点取消」语义，由 [onTap] 映射承担）；
   /// · 明暗：[MiThemeMode] 按 `GlassScope` 级联亮度解析（同底栏 [navThemeModeOf]）。
   ///
+  /// 长按分组 chip：重命名 / 删除（删除只解散分组，不删书）。
+  Future<void> _onGroupLongPress(int index, List<BookGroup> groups) async {
+    if (index <= 0 || index > groups.length) return;
+    final BookGroup group = groups[index - 1];
+    final int? picked = await showMiDialog(
+      context,
+      dialog: MiDialog(
+        title: group.name,
+        message: '${group.bookIds.length} 本书 · 长按分组可重命名或删除',
+        actions: <MiDialogAction>[
+          MiDialogAction(label: '重命名', onPressed: () {}),
+          MiDialogAction(
+            label: '删除分组',
+            style: MiDialogActionStyle.destructive,
+            onPressed: () {},
+          ),
+          MiDialogAction(label: '取消', onPressed: () {}),
+        ],
+      ),
+    );
+    if (!mounted || picked == null) return;
+    if (picked == 0) {
+      _openRenameGroup(group);
+    } else if (picked == 1) {
+      await _confirmDeleteGroup(group);
+    }
+  }
+
+  void _openRenameGroup(BookGroup group) {
+    _groupRenameCtrl?.dispose();
+    final TextEditingController controller =
+        TextEditingController(text: group.name);
+    _groupRenameCtrl = controller;
+    showMiSheet(
+      context: context,
+      title: '重命名分组',
+      builder: (BuildContext sheetContext, VoidCallback close) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '分组名称',
+                hintText: '如：玄幻 / 在读 / 弃坑',
+              ),
+              onSubmitted: (String value) {
+                close();
+                unawaited(_renameGroup(group, value));
+              },
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                TextButton(onPressed: close, child: const Text('取消')),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () {
+                    close();
+                    unawaited(_renameGroup(group, controller.text));
+                  },
+                  child: const Text('确定'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _renameGroup(BookGroup group, String name) async {
+    final String trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == group.name) return;
+    await widget.shelfLayout.renameGroup(group.id, trimmed);
+  }
+
+  Future<void> _confirmDeleteGroup(BookGroup group) async {
+    final int? picked = await showMiDialog(
+      context,
+      dialog: MiDialog(
+        title: '删除分组',
+        message: '确定删除「${group.name}」？\n分组内的书不会被删除，只会变为未分组。',
+        actions: <MiDialogAction>[
+          MiDialogAction(label: '取消', onPressed: () {}),
+          MiDialogAction(
+            label: '删除',
+            style: MiDialogActionStyle.destructive,
+            onPressed: () {},
+          ),
+        ],
+      ),
+    );
+    if (!mounted || picked != 1) return;
+    if (widget.shelfPrefs.prefs.groupId == group.id) {
+      await widget.shelfPrefs.setGroup(null);
+    }
+    await widget.shelfLayout.deleteGroup(group.id);
+  }
+
   /// 对齐：组件自带 [MiPillTabMetrics.edgeInset]（11.9），而本页头部由顶栏槽给
   /// 8dp 内边距、左缘须与搜索胶囊对齐——故把组件盒**放宽 2×11.9 并居中**
   /// （`OverflowBox` + `Alignment.topCenter`）：内置内嵌正好抵消到槽边，胶囊左缘
@@ -1213,6 +1323,8 @@ class ShelfPageState extends State<ShelfPage>
                   i == 0 || i == selectedIndex ? null : groups[i - 1].id,
                 ),
               ),
+              onLongPress: (int i) =>
+                  unawaited(_onGroupLongPress(i, groups)),
             ),
           );
         },

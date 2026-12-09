@@ -33,6 +33,8 @@ import '../library/library_repository.dart';
 import '../meta/cover_store.dart';
 import '../meta/meta_editor.dart';
 import '../settings/shelf_layout_store.dart';
+import '../stats/aggregator.dart';
+import '../stats/stats_service.dart';
 import 'content_constraints.dart';
 import 'cover_picker.dart';
 import 'default_book_cover.dart';
@@ -52,6 +54,7 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiTopBarMetrics,
         showMiDialog;
 import 'mi_sheet.dart';
+import 'stats/rank_list.dart' show BookStatsPage;
 
 /// 书籍详情页（`META-08`）。
 class BookDetailPage extends StatefulWidget {
@@ -61,6 +64,7 @@ class BookDetailPage extends StatefulWidget {
     required this.repository,
     required this.coverStore,
     required this.deletionService,
+    this.statsService,
     required this.shelfLayout,
     required this.onOpenBook,
   });
@@ -76,6 +80,9 @@ class BookDetailPage extends StatefulWidget {
 
   /// 删书统一服务（副本 / 封面 / 进度 / 书签 / 生词 / AI 缓存 / 统计 / 分组）。
   final BookDeletionService deletionService;
+
+  /// 统计服务（单书统计入口）；`null` = 未接线 → 入口降级提示。
+  final StatsService? statsService;
 
   /// 书架布局（分组归属的真值，`P2-02`）：本页的「分组」行读写它。
   ///
@@ -420,8 +427,26 @@ class _BookDetailPageState extends State<BookDetailPage> {
     Navigator.of(context).pop(); // 书架在 push 的 await 后刷新列表
   }
 
-  void _showStatsPlaceholder() {
-    MiSnackbar.show(context, message: '单书统计在后续里程碑开放');
+  /// 打开单书统计（复用排行页的 [BookStatsPage]，周期 = 全部）。
+  Future<void> _openBookStats() async {
+    final StatsService? stats = widget.statsService;
+    if (stats == null) {
+      MiSnackbar.show(context, message: '统计服务未接线');
+      return;
+    }
+    if (!stats.isLoaded) await stats.load();
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => BookStatsPage(
+          bookId: _record.bookId,
+          title: _record.title,
+          sessions: stats.sessions,
+          period: RankPeriod.all,
+          sinceDay: stats.sinceDay,
+        ),
+      ),
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -967,7 +992,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
     );
   }
 
-  /// 单书统计入口（`STAT-09` 不在本任务实现：空态占位提示）。
+  /// 单书统计入口（复用 `BookStatsPage`，周期 = 全部）。
   Widget _buildStatsEntry(ThemeData theme) {
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -980,7 +1005,7 @@ class _BookDetailPageState extends State<BookDetailPage> {
         Icons.chevron_right,
         color: theme.colorScheme.outline,
       ),
-      onTap: _showStatsPlaceholder,
+      onTap: _openBookStats,
     );
   }
 

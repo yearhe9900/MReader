@@ -42,6 +42,7 @@ class MiPillTabBar extends StatelessWidget {
     required this.labels,
     required this.selectedIndex,
     required this.onTap,
+    this.onLongPress,
     this.itemWidth = MiPillTabMetrics.itemWidth,
     this.itemWidthMode = MiPillItemWidth.fixed,
     this.minItemWidth = MiPillTabMetrics.itemWidth,
@@ -70,6 +71,9 @@ class MiPillTabBar extends StatelessWidget {
 
   /// 点按回调，参数为被点标签下标。
   final ValueChanged<int> onTap;
+
+  /// 长按回调（可选；书架分组管理用）。参数为被长按标签下标。
+  final ValueChanged<int>? onLongPress;
 
   /// 定宽档（[MiPillItemWidth.fixed]）的胶囊宽度，默认取度量
   /// [MiPillTabMetrics.itemWidth]。
@@ -188,41 +192,40 @@ class MiPillTabBar extends StatelessWidget {
       // 度量的单层边缘 AA 一致，勿再外包 ClipRRect，两层 AA 叠乘会把边缘
       // 覆盖率压成 c²）。
       fills.add(
-        // 语义选中态（读屏可感知当前选中项）+ 三态反馈统一入口：点按 /
-        // Enter / Space 选中；悬停只给**未选中**胶囊（选中项已是近不透明
-        // 实心，再叠一层读不出变化，反而糊住选中态）；焦点环全项统一
-        //（Tab 每项一停，推导桌面语义）。
-        Semantics(
-          button: true,
-          selected: selected,
-          label: labels[i],
-          child: MiPressable(
-            onPressed: () => onTap(i),
-            mode: mode,
-            hover: !selected,
-            borderRadius: BorderRadius.circular(MiDimens.radiusPill),
-            child: AnimatedContainer(
-              duration: fillDuration,
-              curve: Curves.easeOut,
-              width: widths[i],
-              height: MiPillTabMetrics.pillHeight,
-              decoration: ShapeDecoration(
-                color: selected ? faded(palette.selectedFill) : unselectedFill,
-                shape: const MiSquircleBorder(MiDimens.radiusPill),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                labels[i],
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: MiTypography.pillLabel.copyWith(
-                  color: faded(
-                    selected ? palette.selectedLabel : palette.unselectedLabel,
+        GestureDetector(
+          onLongPress: onLongPress == null ? null : () => onLongPress!(i),
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: labels[i],
+            child: MiPressable(
+              onPressed: () => onTap(i),
+              mode: mode,
+              hover: !selected,
+              borderRadius: BorderRadius.circular(MiDimens.radiusPill),
+              child: AnimatedContainer(
+                duration: fillDuration,
+                curve: Curves.easeOut,
+                width: widths[i],
+                height: MiPillTabMetrics.pillHeight,
+                decoration: ShapeDecoration(
+                  color: selected ? faded(palette.selectedFill) : unselectedFill,
+                  shape: const MiSquircleBorder(MiDimens.radiusPill),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  labels[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: MiTypography.pillLabel.copyWith(
+                    color: faded(
+                      selected ? palette.selectedLabel : palette.unselectedLabel,
                   ),
                 ),
               ),
             ),
           ),
+        ),
         ),
       );
     }

@@ -45,12 +45,15 @@ import '../ai/ai_client.dart';
 import '../ai/provider_store.dart';
 import '../settings/settings_store.dart';
 import '../theme/app_theme.dart';
+import '../tts/online_tts.dart';
+import 'about_page.dart';
 import 'ai_settings_page.dart';
 import 'content_constraints.dart';
 import 'home_shell.dart' show kShellBottomInset;
 import 'mi_like_ui/mi_like_ui.dart'
     show MiColors, MiDimens, MiThemeMode, MiTopBar, MiTopBarMetrics, MiViewport;
 import 'settings_kit.dart';
+import 'tts_settings_page.dart';
 
 /// 页面内容的左右留白（上游「我的」页口径：手机档 11.9、宽屏档 32）。
 ///
@@ -67,6 +70,7 @@ class SettingsPage extends StatefulWidget {
     required this.settings,
     required this.aiStore,
     required this.aiClient,
+    this.onlineTts,
     this.onOpenStats,
   });
 
@@ -78,6 +82,9 @@ class SettingsPage extends StatefulWidget {
 
   /// AI 客户端（注入 AI 设置页的测试连接）。
   final AiClient aiClient;
+
+  /// 在线朗读配置（「朗读」组入口）；`null` = 未接线 → 该组隐藏。
+  final OnlineTtsStore? onlineTts;
 
   /// 统计页入口（统计移出底栏后收进本页的唯一入口）。
   ///
@@ -179,7 +186,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: <Widget>[
                       _buildStatsGroup(),
                       _buildAppearanceGroup(),
+                      _buildTtsGroup(),
                       _buildAiGroup(),
+                      _buildAboutGroup(),
                     ],
                   ),
                 ),
@@ -245,6 +254,30 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 「朗读」组：在线朗读配置 / 音频缓存管理（系统音色仍在阅读页设置）。
+  Widget _buildTtsGroup() {
+    final OnlineTtsStore? online = widget.onlineTts;
+    if (online == null) return const SizedBox.shrink();
+    return SettingsGroupCard(
+      children: <Widget>[
+        SettingsTile(
+          icon: Icons.record_voice_over_outlined,
+          accent: SettingsAccents.orange,
+          title: '在线朗读',
+          subtitle: '接口 / 音色 / 音频缓存',
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => TtsSettingsPage(
+                store: online,
+                aiStore: widget.aiStore,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// 「AI」组：进 AI 设置页（配置 / 密钥 / `AI-09` 开关）。
   Widget _buildAiGroup() {
     return SettingsGroupCard(
@@ -262,6 +295,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 client: widget.aiClient,
               ),
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 「关于」组：版本 / 开源许可 / 隐私说明。
+  Widget _buildAboutGroup() {
+    return SettingsGroupCard(
+      children: <Widget>[
+        SettingsTile(
+          icon: Icons.info_outline,
+          accent: SettingsAccents.gray,
+          title: '关于阅读M',
+          subtitle: '版本 / 开源许可 / 隐私说明',
+          value: kAppVersion,
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(builder: (_) => const AboutPage()),
           ),
         ),
       ],

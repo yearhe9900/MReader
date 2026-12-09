@@ -263,6 +263,7 @@ class _HomeShellState extends State<HomeShell> {
       settings: widget.settings,
       aiStore: widget.aiStore,
       aiClient: widget.aiClient,
+      onlineTts: widget.onlineTts,
       onOpenStats: () => unawaited(_openStatsPage()),
     ),
   ];
