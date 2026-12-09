@@ -213,6 +213,27 @@ void main() {
       await store.remove('abc123');
     });
 
+    test('loadAll：跨书聚合、按 createdAt 倒序、跳过损坏文件', () async {
+      await store.save('a1', <Bookmark>[
+        _sample(bookId: 'a1', createdAt: 1),
+        _sample(bookId: 'a1', createdAt: 3),
+      ]);
+      await store.save('b2', <Bookmark>[
+        _sample(bookId: 'b2', createdAt: 2),
+      ]);
+      // 损坏文件不影响其它书。
+      final String bad = <String>[
+        tempDir.path,
+        BookmarkStore.dirName,
+        'bad3.json',
+      ].join(Platform.pathSeparator);
+      await File(bad).writeAsString('not-json');
+
+      final List<Bookmark> all = await store.loadAll();
+      expect(all.map((Bookmark b) => b.createdAt).toList(), <int>[3, 2, 1]);
+      expect(all.every((Bookmark b) => b.bookId != 'bad3'), isTrue);
+    });
+
     test('parseBookmarks：非 Map / bookmarks 非 List → 空表', () {
       expect(parseBookmarks(null, 'abc123'), isEmpty);
       expect(parseBookmarks('x', 'abc123'), isEmpty);

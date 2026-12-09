@@ -53,6 +53,7 @@ import '../ai/summary_cache.dart';
 import '../ai/vocab_store.dart';
 import '../library/library_repository.dart';
 import '../meta/cover_store.dart';
+import '../reader/bookmark.dart';
 import '../reader/bookmark_store.dart';
 import '../reader/progress_store.dart';
 import '../reader/reading_prefs_store.dart';
@@ -178,6 +179,9 @@ class _HomeShellState extends State<HomeShell> {
   /// [ShelfPageState.pickAndImport]。
   final GlobalKey<ShelfPageState> _shelfKey = GlobalKey<ShelfPageState>();
 
+  /// 笔记页句柄：切到笔记 tab / 从阅读页返回时主动刷新书签聚合。
+  final GlobalKey<NotesPageState> _notesKey = GlobalKey<NotesPageState>();
+
   /// 书架「更多」菜单开合（绿圆钮点开）。
   final MiMenuController _shelfMoreMenu = MiMenuController();
 
@@ -252,12 +256,18 @@ class _HomeShellState extends State<HomeShell> {
       },
     ),
     NotesPage(
+      key: _notesKey,
       vocabStore: widget.vocabStore,
+      bookmarkStore: widget.bookmarkStore,
+      repository: widget.repository,
       // 生词本页依赖全在壳层（仓库 / 进度 / AI / 统计），由回调就地组装——
       // 笔记页只留「计数 + 入口」两个字段，不背开书管道的依赖。
       onOpenVocab: widget.vocabStore == null
           ? null
           : () => unawaited(_openVocabPage()),
+      onOpenBookmark: widget.bookmarkStore == null
+          ? null
+          : _openBookmark,
     ),
     SettingsPage(
       settings: widget.settings,
@@ -311,6 +321,17 @@ class _HomeShellState extends State<HomeShell> {
     // 切走会连圆钮一起收走 ⇒ 菜单跟着收，否则面板会留在新 tab 的页面上。
     _shelfMoreMenu.close();
     setState(() => _index = index);
+    if (index == 1) {
+      // 笔记页常驻 IndexedStack；切回时刷新书签聚合（阅读页新增的书签）。
+      unawaited(_notesKey.currentState?.reload() ?? Future<void>.value());
+    }
+  }
+
+  /// 笔记页书签点击：复用书架开书管道，并把书签坐标作为初始落点。
+  Future<void> _openBookmark(Bookmark bookmark) async {
+    final ShelfPageState? shelf = _shelfKey.currentState;
+    if (shelf == null) return;
+    await shelf.openBookmark(bookmark);
   }
 
   /// 导入书籍 / 排序的入口圆钮（**两种导航形态共用同一份声明**，上游口径）：

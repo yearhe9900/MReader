@@ -178,6 +178,7 @@ class ReaderPage extends StatefulWidget {
     this.onlineTts,
     this.openTrace,
     this.initialJump,
+    this.initialProgress,
     this.coverStore,
   }) : assert(source != null || sourceFuture != null,
             'ReaderPage 必须拿到书源：直供 source 或延迟 sourceFuture 二选一');
@@ -243,6 +244,10 @@ class ReaderPage extends StatefulWidget {
   /// 开书落位目标（生词本「跳回原文」，`AI-03` ③）：按 href 覆盖存档进度、段落级对齐；
   /// **不压返回栈**。`null` = 按存档进度恢复（正常开书）。
   final ({String href, int paraIndex})? initialJump;
+
+  /// 开书落位目标（书签聚合跳转）：按 href + 章内比例覆盖存档进度，
+  /// 不压返回栈；`null` = 按存档进度恢复。
+  final ReadingProgress? initialProgress;
 
   /// 封面存储：骨架幕布显示**图书封面**用（书架注入；`null` = 幕布只用默认封面，
   /// 深链 / 生词本直进路径不传，不影响开书）。
@@ -863,6 +868,23 @@ class _ReaderPageState extends State<ReaderPage>
           _paraKeys['$jumpIndex:${jump.paraIndex}'] = GlobalKey();
         }
       }
+      // 书签聚合跳回：按稳定 href + 章内比例覆盖存档进度。
+      bool bookmarkApplied = false;
+      final ReadingProgress? bookmarkProgress = widget.initialProgress;
+      if (bookmarkProgress != null) {
+        final int bookmarkIndex = chapters.indexWhere(
+            (Chapter c) => c.href == bookmarkProgress.chapterHref);
+        if (bookmarkIndex >= 0) {
+          index = bookmarkIndex;
+          pos = bookmarkProgress.chapterPos;
+          bookmarkApplied = true;
+        } else if (bookmarkProgress.chapterIndex >= 0 &&
+            bookmarkProgress.chapterIndex < chapters.length) {
+          index = bookmarkProgress.chapterIndex;
+          pos = bookmarkProgress.chapterPos;
+          bookmarkApplied = true;
+        }
+      }
 
       setState(() {
         if (prefs != null) {
@@ -879,7 +901,8 @@ class _ReaderPageState extends State<ReaderPage>
         _livePos = pos;
         _restoreIndex = index;
         _restorePos = pos;
-        _localHint = progress?.localHint;
+        // 书签跳回不使用旧位置的像素快照，避免首帧先落旧位再校正。
+        _localHint = bookmarkApplied ? null : progress?.localHint;
         // `AI-05` ②：停读 ≥7 天开书出「前情回顾」入口（进度刚读出、还没被
         // 本次会话刷新，updatedAt 仍是上次的时间）。
         _showRecapEntrance = _summaryEnabled &&

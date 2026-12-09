@@ -49,11 +49,13 @@ import '../library/book_record.dart';
 import '../library/import_service.dart';
 import '../library/library_repository.dart';
 import '../meta/cover_store.dart';
+import '../reader/bookmark.dart';
 import '../reader/bookmark_store.dart';
 import '../reader/progress_store.dart';
 import '../reader/reader_open_transition.dart';
 import '../reader/reader_page.dart';
 import '../reader/reading_prefs_store.dart';
+import '../reader/reading_progress.dart';
 import '../settings/shelf_layout_store.dart';
 import '../settings/shelf_prefs_store.dart';
 import '../stats/stats_service.dart';
@@ -682,6 +684,24 @@ class ShelfPageState extends State<ShelfPage>
     unawaited(_runBookAction(record, action));
   }
 
+  /// 从笔记页书签跳回：找到记录后走同一开书管道，并把书签坐标作为初始落点。
+  Future<void> openBookmark(Bookmark bookmark) async {
+    final int i =
+        _books.indexWhere((BookRecord b) => b.bookId == bookmark.bookId);
+    if (i < 0) return;
+    final BookRecord record = _books[i];
+    await _openBook(
+      record,
+      initialProgress: ReadingProgress(
+        bookId: record.bookId,
+        chapterHref: bookmark.chapterHref,
+        chapterIndex: bookmark.chapterIndex,
+        chapterPos: bookmark.chapterPos,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
   /// 弹框选定后的动作派发（[BookCard.onLongPress] 已随弹框关闭而复位，
   /// 故这里不再占用「抬起」窗口）。
   Future<void> _runBookAction(BookRecord record, _BookAction action) async {
@@ -736,6 +756,7 @@ class ShelfPageState extends State<ShelfPage>
   Future<void> _openBook(
     BookRecord record, {
     void Function(PageRoute<void> route)? onPushed,
+    ReadingProgress? initialProgress,
   }) async {
     if (_opening) return; // 防连点重复开书（覆盖到关书为止）
     _opening = true;
@@ -762,6 +783,7 @@ class ShelfPageState extends State<ShelfPage>
       builder: (_) => ReaderPage(
         sourceFuture: sourceFuture,
         record: record,
+        initialProgress: initialProgress,
         progressStore: widget.progressStore,
         repository: widget.repository,
         statsService: widget.statsService,

@@ -43,6 +43,32 @@ class BookmarkStore {
     return parseBookmarks(json, bookId);
   }
 
+  /// 加载全部书籍的书签（跨书聚合；按创建时间倒序）。
+  ///
+  /// 只扫描 `bookmarks/` 下合法的 `<bookId>.json`；单文件损坏由 [JsonStore]
+  /// 回退备份 / 隔离，不影响其它书。文件缺失时返回空表。
+  Future<List<Bookmark>> loadAll() async {
+    final Directory dir = await _paths.subDir(dirName);
+    if (!await dir.exists()) return <Bookmark>[];
+    final RegExp nameRe = RegExp(r'^([A-Za-z0-9_-]+)\.json$');
+    final List<Bookmark> out = <Bookmark>[];
+    await for (final FileSystemEntity entity in dir.list()) {
+      if (entity is! File) continue;
+      final String name = entity.path.split(Platform.pathSeparator).last;
+      final Match? match = nameRe.firstMatch(name);
+      if (match == null) continue;
+      final String bookId = match.group(1)!;
+      try {
+        final JsonStore store = JsonStore(AtomicFile(entity.path));
+        out.addAll(parseBookmarks(await store.read(), bookId));
+      } catch (_) {
+        // 单文件失败静默：聚合页不应因一本书的书签损坏整体失败。
+      }
+    }
+    out.sort((Bookmark a, Bookmark b) => b.createdAt.compareTo(a.createdAt));
+    return out;
+  }
+
   /// 保存某本书的全部书签（整体覆盖写，原子写入）。
   ///
   /// [bookId] 非法时抛 [ArgumentError]。
