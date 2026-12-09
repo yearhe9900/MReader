@@ -32,9 +32,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mreader/ai/ai_client.dart';
 import 'package:mreader/ai/provider_store.dart';
 import 'package:mreader/ai/secure_key_store.dart';
+import 'package:mreader/platform/app_paths.dart';
 import 'package:mreader/platform/secure_store_io.dart';
 import 'package:mreader/settings/perf_prefs_store.dart';
 import 'package:mreader/settings/settings_store.dart';
+import 'package:mreader/storage/reading_data_backup_service.dart';
 import 'package:mreader/ui/glass_kit.dart';
 import 'package:mreader/ui/glass_runtime.dart';
 import 'package:mreader/ui/glass_scope.dart';
@@ -50,6 +52,23 @@ import 'package:mreader/ui/settings_kit.dart';
 import 'package:mreader/ui/settings_page.dart';
 
 import '../test_config.dart';
+
+/// 最小 [AppPaths]：备份服务只用到根数据目录。
+class _TestAppPaths implements AppPaths {
+  _TestAppPaths(this.root);
+
+  final Directory root;
+
+  @override
+  Future<Directory> dataDir() async => root;
+
+  @override
+  Future<Directory> subDir(String name) async {
+    final Directory dir = Directory('${root.path}${Platform.pathSeparator}$name');
+    await dir.create(recursive: true);
+    return dir;
+  }
+}
 
 /// 钉档宿主：[MaterialApp] + [GlassScopeProvider]（`config` 覆盖 = 测试钉档）。
 Widget host(GlassQualityTier tier, Widget home) {
@@ -542,6 +561,40 @@ void main() {
         const Color(0xFF3A3A3A),
       );
       await gesture.up();
+    });
+  });
+
+  group('数据组 · 本地备份', () {
+    testWidgets('未接线隐藏；接线后展示导出 / 恢复，恢复先弹确认', (WidgetTester tester) async {
+      await tester.pumpWidget(host(GlassQualityTier.off, buildPage()));
+      await tester.pumpAndSettle();
+      expect(find.text('导出阅读数据'), findsNothing);
+
+      await tester.pumpWidget(
+        host(
+          GlassQualityTier.off,
+          SettingsPage(
+            settings: settings,
+            aiStore: aiStore,
+            aiClient: AiClient(),
+            backupService: ReadingDataBackupService(_TestAppPaths(tempDir)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('导出阅读数据'), findsOneWidget);
+      expect(find.text('从备份恢复'), findsOneWidget);
+
+      final Finder restore = _tile('从备份恢复');
+      await tester.ensureVisible(restore);
+      await tester.pumpAndSettle();
+      await tester.tap(restore);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MiDialog), findsOneWidget);
+      expect(find.text('覆盖恢复'), findsOneWidget);
+      expect(find.textContaining('需要重启应用'), findsOneWidget);
     });
   });
 }

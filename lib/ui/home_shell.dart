@@ -61,6 +61,7 @@ import '../settings/settings_store.dart';
 import '../settings/shelf_layout_store.dart';
 import '../settings/shelf_prefs_store.dart';
 import '../stats/stats_service.dart';
+import '../storage/reading_data_backup_service.dart';
 import '../tts/online_tts.dart';
 import '../tts/tts_settings.dart';
 import 'glass_nav_host.dart';
@@ -116,6 +117,7 @@ class HomeShell extends StatefulWidget {
     this.onlineTts,
     this.bookmarkStore,
     this.readingPrefsStore,
+    this.backupService,
   });
 
   /// 书库仓库（书架页）。
@@ -169,6 +171,9 @@ class HomeShell extends StatefulWidget {
 
   /// 阅读偏好存储（字号/行距等）。
   final ReadingPrefsStore? readingPrefsStore;
+
+  /// 阅读数据本地备份服务（「我的 → 导出 / 恢复阅读数据」）。
+  final ReadingDataBackupService? backupService;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -274,6 +279,7 @@ class _HomeShellState extends State<HomeShell> {
       aiStore: widget.aiStore,
       aiClient: widget.aiClient,
       onlineTts: widget.onlineTts,
+      backupService: widget.backupService,
       onOpenStats: () => unawaited(_openStatsPage()),
     ),
   ];

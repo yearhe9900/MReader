@@ -37,6 +37,7 @@ import 'settings/settings_store.dart';
 import 'settings/shelf_layout_store.dart';
 import 'settings/shelf_prefs_store.dart';
 import 'stats/stats_service.dart';
+import 'storage/reading_data_backup_service.dart';
 import 'tts/online_tts.dart';
 import 'tts/tts_settings.dart';
 import 'ui/glass_material.dart';
@@ -171,6 +172,11 @@ Future<void> main() async {
     coverStore: coverStore,
   );
 
+  // 阅读数据本地备份（P2）：设置 / 进度 / 书签 / 生词 / 统计 / AI 缓存；
+  // 不含书籍文件与凭据。
+  final ReadingDataBackupService backupService =
+      ReadingDataBackupService(appPaths);
+
   // 阅读进度持久化（`RD-04`），注入书架 → 阅读页。
   final ProgressStore progressStore = ProgressStore(appPaths);
 
@@ -215,6 +221,7 @@ Future<void> main() async {
           onlineTts: onlineTts,
           bookmarkStore: bookmarkStore,
           readingPrefsStore: readingPrefsStore,
+          backupService: backupService,
         ),
       ),
       brightnessResolver: Theme.maybeBrightnessOf,

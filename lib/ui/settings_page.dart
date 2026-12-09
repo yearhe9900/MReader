@@ -39,11 +39,16 @@
 //   ③ **「外观」组**：主题三态的第一个应用级入口（此前 `SettingsStore.setThemeMode`
 //      除测试外零调用者、应用级没有主题入口）。
 //   ④ **不给「能搜但搜不到」的错误预期**（原搜索占位已随旧顶栏移除，见文末）。
+import 'dart:io' show File, Platform;
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../ai/ai_client.dart';
 import '../ai/provider_store.dart';
 import '../settings/settings_store.dart';
+import '../storage/reading_data_backup_service.dart';
 import '../theme/app_theme.dart';
 import '../tts/online_tts.dart';
 import 'about_page.dart';
@@ -51,7 +56,18 @@ import 'ai_settings_page.dart';
 import 'content_constraints.dart';
 import 'home_shell.dart' show kShellBottomInset;
 import 'mi_like_ui/mi_like_ui.dart'
-    show MiColors, MiDimens, MiThemeMode, MiTopBar, MiTopBarMetrics, MiViewport;
+    show
+        MiColors,
+        MiDialog,
+        MiDialogAction,
+        MiDialogActionStyle,
+        MiDimens,
+        MiSnackbar,
+        MiThemeMode,
+        MiTopBar,
+        MiTopBarMetrics,
+        MiViewport,
+        showMiDialog;
 import 'settings_kit.dart';
 import 'tts_settings_page.dart';
 
@@ -71,6 +87,7 @@ class SettingsPage extends StatefulWidget {
     required this.aiStore,
     required this.aiClient,
     this.onlineTts,
+    this.backupService,
     this.onOpenStats,
   });
 
@@ -85,6 +102,9 @@ class SettingsPage extends StatefulWidget {
 
   /// 在线朗读配置（「朗读」组入口）；`null` = 未接线 → 该组隐藏。
   final OnlineTtsStore? onlineTts;
+
+  /// 阅读数据备份服务；`null` = 未接线 → 「数据」组隐藏。
+  final ReadingDataBackupService? backupService;
 
   /// 统计页入口（统计移出底栏后收进本页的唯一入口）。
   ///
@@ -101,6 +121,9 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 不整页 `setState`。
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
+
+  /// 导出 / 恢复进行中：占用期间两行都置灰，避免并发写同一批文件。
+  bool _dataBusy = false;
 
   @override
   void initState() {
@@ -188,6 +211,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       _buildAppearanceGroup(),
                       _buildTtsGroup(),
                       _buildAiGroup(),
+                      _buildDataGroup(),
                       _buildAboutGroup(),
                     ],
                   ),
@@ -300,6 +324,119 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     );
   }
+
+  /// 「数据」组：本地备份导出与恢复（不含书籍文件 / 凭据）。
+  Widget _buildDataGroup() {
+    final ReadingDataBackupService? backup = widget.backupService;
+    if (backup == null) return const SizedBox.shrink();
+    return SettingsGroupCard(
+      children: <Widget>[
+        SettingsTile(
+          icon: Icons.ios_share,
+          accent: SettingsAccents.blue,
+          title: '导出阅读数据',
+          subtitle: '进度 / 书签 / 生词 / 设置 / 统计（不含书籍）',
+          value: _dataBusy ? '处理中…' : null,
+          enabled: !_dataBusy,
+          onTap: _exportBackup,
+        ),
+        SettingsTile(
+          icon: Icons.settings_backup_restore,
+          accent: SettingsAccents.orange,
+          title: '从备份恢复',
+          subtitle: '用备份覆盖当前阅读数据，需重启应用',
+          enabled: !_dataBusy,
+          onTap: _restoreBackup,
+        ),
+      ],
+    );
+  }
+
+  /// 导出阅读数据：生成 zip → 系统保存对话框。
+  ///
+  /// 桌面端 `saveFile` 只返回目标路径（不写字节），由本方法落盘；移动端走
+  /// `saveFile(bytes:)`（Android/iOS 必须传字节）。
+  Future<void> _exportBackup() async {
+    final ReadingDataBackupService? service = widget.backupService;
+    if (service == null || _dataBusy) return;
+    setState(() => _dataBusy = true);
+    final bool mobile = Platform.isAndroid || Platform.isIOS;
+    try {
+      final Uint8List zip = await service.buildZip();
+      if (!mounted) return;
+      final String? target = await FilePicker.platform.saveFile(
+        dialogTitle: '导出阅读数据',
+        fileName: ReadingDataBackupService.suggestedFileName(),
+        type: FileType.custom,
+        allowedExtensions: <String>['zip'],
+        bytes: mobile ? zip : null,
+      );
+      if (target == null) return;
+      if (!mobile) {
+        await File(target).writeAsBytes(zip, flush: true);
+      }
+      if (!mounted) return;
+      _toast('已导出阅读数据（不含书籍文件）');
+    } catch (error) {
+      if (!mounted) return;
+      _toast('导出失败：$error');
+    } finally {
+      if (mounted) setState(() => _dataBusy = false);
+    }
+  }
+
+  /// 从备份恢复：确认 → 选 zip → 白名单恢复。
+  ///
+  /// 恢复会覆盖同名数据文件；各 store 的内存态不会自动重载，因此提示重启。
+  Future<void> _restoreBackup() async {
+    final ReadingDataBackupService? service = widget.backupService;
+    if (service == null || _dataBusy) return;
+    final int? confirmed = await showMiDialog(
+      context,
+      dialog: MiDialog(
+        title: '从备份恢复',
+        message: '将用备份覆盖当前的设置、进度、书签、生词与统计。\n'
+            '书籍文件不在备份内，恢复后如需阅读请重新导入原书。\n'
+            '恢复完成后需要重启应用。',
+        actions: <MiDialogAction>[
+          MiDialogAction(label: '取消', onPressed: () {}),
+          MiDialogAction(
+            label: '覆盖恢复',
+            style: MiDialogActionStyle.destructive,
+            onPressed: () {},
+          ),
+        ],
+      ),
+    );
+    if (confirmed != 1 || !mounted) return;
+
+    final FilePickerResult? result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: <String>['zip'],
+      withData: false,
+    );
+    if (result == null || result.files.isEmpty) return;
+    final PlatformFile picked = result.files.first;
+
+    setState(() => _dataBusy = true);
+    try {
+      final Uint8List? bytes = picked.bytes ??
+          (picked.path == null ? null : await File(picked.path!).readAsBytes());
+      if (bytes == null) {
+        throw const FormatException('无法读取所选文件');
+      }
+      final int restored = await service.restoreZip(bytes);
+      if (!mounted) return;
+      _toast('已恢复 $restored 个数据文件，请重启应用');
+    } catch (error) {
+      if (!mounted) return;
+      _toast('恢复失败：$error');
+    } finally {
+      if (mounted) setState(() => _dataBusy = false);
+    }
+  }
+
+  void _toast(String message) => MiSnackbar.show(context, message: message);
 
   /// 「关于」组：版本 / 开源许可 / 隐私说明。
   Widget _buildAboutGroup() {
