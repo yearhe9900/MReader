@@ -58,9 +58,10 @@ const Map<FormatErrorCode, String> kFormatErrorMessages =
   FormatErrorCode.missingOpf: 'container.xml 中没有找到 rootfile（OPF 路径缺失）。',
   FormatErrorCode.badOpf: 'OPF 解析失败（XML 格式错误）。',
   FormatErrorCode.emptySpine: 'spine 为空：找不到任何可阅读的章节。',
-  FormatErrorCode.encryptedEpub: '这是一本加密的 EPUB，暂不支持打开。',
-  FormatErrorCode.encryptedMobi: '这是一本加密的 AZW3/MOBI，暂不支持打开。',
-  FormatErrorCode.encryptedPdf: '这是一本加密的 PDF，暂不支持打开。',
+  // DRM / 加密：与 corruptFile 严格分开——用户会反复重导「坏文件」，实际是版权保护。
+  FormatErrorCode.encryptedEpub: '这本书有 DRM 保护，阅读M 不支持打开受 DRM 保护的 EPUB。',
+  FormatErrorCode.encryptedMobi: '这本书有 DRM 保护，阅读M 不支持打开受 DRM 保护的 AZW3/MOBI。',
+  FormatErrorCode.encryptedPdf: '这本书有 DRM 保护，阅读M 不支持打开受 DRM 保护的 PDF。',
   FormatErrorCode.unsupportedFormat: '暂不支持这种格式（当前支持 EPUB、TXT、MOBI/AZW3、CBZ 与 PDF；CBR 需转换为 CBZ）。',
   FormatErrorCode.corruptFile: '文件已损坏或不是有效的电子书文件。',
   FormatErrorCode.emptyFile: '文件是空的。',
