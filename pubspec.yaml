@@ -25,7 +25,9 @@ dependencies:
   # 辅助函数签名不变 → epub_parser / cbz_source 调用点零改动；PERF-02 非驻留语义逐条保持
   # （4.x `decompress(output)` 带输出即不落 `_content` 缓存，语义更原生），parse 组回归兜底。
   # 精确锁定版本（不带 ^）：与 crypto 同款锁定纪律。
-  archive: 4.3.0
+  # 4.3.0 → 4.7.1（2026-12-10）：≥4.4.0 才有 ZLibDecoder.decodeLazy，image 4.11+ 依赖它，
+  # 升级后 image 的 dependency_overrides 已移除（image 随到 4.13.1）。
+  archive: 4.7.1
   # 解析 META-INF/container.xml 与 OPF（严格 XML，必须用真 XML 解析器）。
   xml: ^6.5.0
   # 路径拼接与 '../' 归一化（posix 语义，纯字符串处理）。
@@ -117,8 +119,3 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
-dependency_overrides:
-  # image 4.11.0 的 png_decoder 调用 ZLibDecoder.decodeLazy（archive ≥4.4.0 才有），
-  # 与精确锁定的 archive 4.3.0 不兼容 → 降级到不使用该 API 的 4.10.2
-  # （仍满足 pdfrx_engine 的 image ^4.8.0 约束）。待 archive 解锁后可移除。
-  image: 4.10.2
