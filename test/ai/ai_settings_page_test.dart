@@ -51,6 +51,24 @@ void main() {
     }
   }
 
+  /// 同 [settleReal]，但每轮后判 [done]，命中即返回（上限防死等）。
+  ///
+  /// CI 上固定轮数不够：`_save` 是 saveConfig → vault.write → pop 两段真 IO
+  /// 串行，慢 runner 30 轮排不空，密钥未落盘就断言会拿到 null。
+  Future<void> settleUntil(
+    WidgetTester tester, {
+    required bool Function() done,
+    int maxRounds = 150,
+  }) async {
+    for (int i = 0; i < maxRounds; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      if (done()) return;
+    }
+  }
+
   Widget buildApp() =>
       MaterialApp(home: AiSettingsPage(store: store, client: client));
 
@@ -178,12 +196,17 @@ void main() {
     await tester.enterText(find.byType(TextField).at(3), 'sk-new');
 
     await tester.tap(find.text('保存'));
-    // _save 内落盘 + 写密钥是 widget 内真 IO → 交替推进；IO 排空后再等 pop 转场。
-    await settleReal(tester);
+    // _save 链路 = saveConfig（落盘）→ vault.write（写密钥）→ pop。
+    // 编辑页退场 = 两段真 IO 都已完成；在此之前读密钥会拿到 null（CI 偶发根因）。
+    await settleUntil(
+      tester,
+      done: () => find.byType(AiProviderEditPage).evaluate().isEmpty,
+    );
     await tester.pumpAndSettle();
 
     expect(store.configs, hasLength(1));
     expect(store.configs.first.name, '新配置');
+    // 读密钥仍包 runAsync：测试体在 FakeAsync 区，真 IO 必须在 real zone 跑。
     expect(await tester.runAsync(() => store.readApiKey(store.configs.first.id)),
         'sk-new');
     // 回到列表页（编辑页已退场）。
