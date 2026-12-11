@@ -4476,12 +4476,18 @@ class _ReaderPageState extends State<ReaderPage>
                   children: <Widget>[progressStatus],
                 ),
       // CNT-04c 验收②：链接返回栈非空时显示「返回」按钮，弹栈恢复原位置；
-      // 栈空隐藏（普通 Material，玻璃留给 M2a-T04）。
+      // 栈空隐藏。形制与顶栏圆钮同族（`MiFloatingActionButton`），明暗随阅读态。
       floatingActionButton: _linkStack.isNotEmpty
-          ? FloatingActionButton(
-              onPressed: () => unawaited(_goBack()),
-              tooltip: '返回',
-              child: const Icon(Icons.arrow_back),
+          ? Tooltip(
+              message: '返回',
+              child: MiFloatingActionButton(
+                key: const Key('reader-link-back'),
+                showShadow: false,
+                color: MiSettingsPalette.pressFor(readerMiMode),
+                themeMode: readerMiMode,
+                onPressed: () => unawaited(_goBack()),
+                child: const Icon(Icons.arrow_back, size: 22),
+              ),
             )
           : null,
       // §2.121：正文两态**都不叠渐进模糊带**，`body` 直接是 `_buildBody` 的
