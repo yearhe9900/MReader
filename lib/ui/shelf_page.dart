@@ -1263,14 +1263,23 @@ class ShelfPageState extends State<ShelfPage>
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
-                TextButton(onPressed: close, child: const Text('取消')),
+                // 抽屉内动作按钮：mi_like 胶囊（text / filled 两形态），
+                // 与详情页「新建分组」同款；Material `TextButton` / `FilledButton` 退场。
+                MiButton(
+                  label: '取消',
+                  variant: MiButtonVariant.text,
+                  themeMode: navThemeModeOf(context),
+                  onPressed: close,
+                ),
                 const SizedBox(width: 8),
-                FilledButton(
+                MiButton(
+                  label: '确定',
+                  variant: MiButtonVariant.filled,
+                  themeMode: navThemeModeOf(context),
                   onPressed: () {
                     close();
                     unawaited(_renameGroup(group, controller.text));
                   },
-                  child: const Text('确定'),
                 ),
               ],
             ),
