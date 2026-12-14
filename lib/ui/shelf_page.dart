@@ -86,6 +86,8 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiSearchCancelButton,
         MiSearchCancelMetrics,
         MiSnackbar,
+        MiSettingsPalette,
+        MiTypography,
         MiTheme,
         MiThemeMode,
         MiTopBar,
@@ -1250,9 +1252,20 @@ class ShelfPageState extends State<ShelfPage>
             TextField(
               controller: controller,
               autofocus: true,
-              decoration: const InputDecoration(
+              // mi 行内输入口径：字色 / hint 吃 MiTypography，不再裸 Material 默认。
+              style: MiTypography.dialogMessage.copyWith(
+                color: MiSettingsPalette.labelFor(navThemeModeOf(context)),
+              ),
+              cursorColor: MiColors.accent,
+              decoration: InputDecoration(
                 labelText: '分组名称',
                 hintText: '如：玄幻 / 在读 / 弃坑',
+                labelStyle: MiTypography.searchHint.copyWith(
+                  color: MiSettingsPalette.secondaryFor(navThemeModeOf(context)),
+                ),
+                hintStyle: MiTypography.searchHint.copyWith(
+                  color: MiSettingsPalette.chevronFor(navThemeModeOf(context)),
+                ),
               ),
               onSubmitted: (String value) {
                 close();

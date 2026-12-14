@@ -30,6 +30,12 @@ import 'search_fakes.dart';
 void main() {
   capTestTimeout(); // 30s 超时兜底（见 test/test_config.dart）。
 
+  /// 书内搜索输入（B1 换 `MiSearchBar` 后 key 在栏上，`enterText` 要打内部 TextField）。
+  Finder searchInput() => find.descendant(
+        of: find.byKey(const Key('search-input')),
+        matching: find.byType(TextField),
+      );
+
   /// 收集 span 树里带 [kSearchHighlightColor] 背景的高亮片段文本。
   List<String> highlightedFragments(WidgetTester tester) {
     final List<String> found = <String>[];
@@ -92,7 +98,7 @@ void main() {
       await showChrome(tester);
       await tester.tap(find.byKey(const Key('reader-search')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('search-input')), '正文');
+      await tester.enterText(searchInput(), '正文');
       await tester.tap(find.byKey(const Key('search-submit')));
       await settle(tester, rounds: 10);
       await tester.tap(find.byKey(const Key('search-hit-0')));
@@ -144,7 +150,7 @@ void main() {
       await showChrome(tester);
       await tester.tap(find.byKey(const Key('reader-search')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('search-input')), '图');
+      await tester.enterText(searchInput(), '图');
       await tester.tap(find.byKey(const Key('search-submit')));
       await settle(tester, rounds: 10);
       await tester.tap(find.byKey(const Key('search-hit-0')));

@@ -31,8 +31,10 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiDialogAction,
         MiDialogActionStyle,
         MiScrollBinder,
+        MiSettingsPalette,
         MiSwitch,
         MiTheme,
+        MiTypography,
         MiThemeMode,
         MiTopBar,
         MiTopBarMetrics,
@@ -716,9 +718,17 @@ class _AiProviderEditPageState extends State<AiProviderEditPage> {
             controller: controller,
             obscureText: obscure,
             keyboardType: numeric ? TextInputType.number : null,
+            // mi 行内输入：字色 / hint 吃 token（审计 B5，形制仍无边框行内）。
+            style: MiTypography.dialogMessage.copyWith(
+              color: MiSettingsPalette.labelFor(MiTheme.modeOf(context)),
+            ),
+            cursorColor: MiColors.accent,
             decoration: InputDecoration(
               isDense: true,
               hintText: hint,
+              hintStyle: MiTypography.searchHint.copyWith(
+                color: MiSettingsPalette.chevronFor(MiTheme.modeOf(context)),
+              ),
               border: InputBorder.none,
             ),
           ),

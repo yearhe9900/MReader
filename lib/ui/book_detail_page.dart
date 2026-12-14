@@ -54,8 +54,10 @@ import 'mi_like_ui/mi_like_ui.dart'
         MiDialogLayout,
         MiPressable,
         MiScrollBinder,
+        MiSettingsPalette,
         MiSnackbar,
         MiTheme,
+        MiTypography,
         MiThemeMode,
         MiTopBar,
         MiTopBarMetrics,
@@ -1032,11 +1034,19 @@ class _BookDetailPageState extends State<BookDetailPage> {
   }) {
     return TextField(
       controller: controller,
+      // 编辑态仍不透明零玻璃，但字色 / label 吃 mi token（审计 B4）。
+      style: MiTypography.dialogMessage.copyWith(
+        color: MiSettingsPalette.labelFor(MiTheme.modeOf(context)),
+      ),
+      cursorColor: MiColors.accent,
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),
         errorText: errorText,
         isDense: true,
+        labelStyle: MiTypography.searchHint.copyWith(
+          color: MiSettingsPalette.secondaryFor(MiTheme.modeOf(context)),
+        ),
       ),
     );
   }

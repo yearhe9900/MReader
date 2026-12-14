@@ -23,7 +23,14 @@ import '../task/search_session.dart';
 import '../typography/typeset.dart';
 import 'content_kit.dart';
 import 'mi_like_ui/mi_like_ui.dart'
-    show MiButton, MiButtonVariant, MiColors, MiTheme;
+    show
+        MiButton,
+        MiButtonVariant,
+        MiColors,
+        MiFloatingActionButton,
+        MiSearchBar,
+        MiSettingsPalette,
+        MiTheme;
 
 /// 全书搜索底部弹窗。
 class SearchSheet extends StatefulWidget {
@@ -157,24 +164,36 @@ class _SearchSheetState extends State<SearchSheet> {
           child: Row(
             children: <Widget>[
               Expanded(
-                child: TextField(
+                // 书内搜索输入：mi_like 搜索栏（与书架顶栏同族 stadium），
+                // Material 裸 `TextField` + `OutlineInputBorder` 退场。
+                child: MiSearchBar(
                   key: const Key('search-input'),
+                  hint: '输入关键词搜索全书',
+                  editable: true,
+                  frosted: false,
                   controller: _input,
                   autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  decoration: const InputDecoration(
-                    hintText: '输入关键词搜索全书',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
                   onSubmitted: _start,
+                  textInputAction: TextInputAction.search,
                 ),
               ),
-              IconButton(
-                key: const Key('search-submit'),
-                tooltip: '搜索',
-                icon: const Icon(Icons.search),
-                onPressed: () => _start(_input.text),
+              const SizedBox(width: 8),
+              // 提交钮：mi 圆形动作钮（设置行按压灰），Material `IconButton` 退场。
+              Tooltip(
+                message: '搜索',
+                child: MiFloatingActionButton(
+                  key: const Key('search-submit'),
+                  size: 36,
+                  showShadow: false,
+                  color: MiSettingsPalette.pressFor(MiTheme.modeOf(context)),
+                  themeMode: MiTheme.modeOf(context),
+                  onPressed: () => _start(_input.text),
+                  child: Icon(
+                    Icons.search,
+                    size: 18,
+                    color: MiSettingsPalette.labelFor(MiTheme.modeOf(context)),
+                  ),
+                ),
               ),
             ],
           ),

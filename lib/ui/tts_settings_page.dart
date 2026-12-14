@@ -19,15 +19,16 @@ import '../tts/online_tts.dart';
 import 'home_shell.dart' show kShellBottomInset;
 import 'content_kit.dart';
 import 'mi_like_ui/mi_like_ui.dart'
-    show
-        MiButton,
+    show MiButton,
         MiButtonVariant,
         MiColors,
         MiDialog,
         MiDialogAction,
         MiDialogActionStyle,
         MiScrollBinder,
+        MiSettingsPalette,
         MiTheme,
+        MiTypography,
         MiThemeMode,
         MiTopBar,
         MiTopBarMetrics,
@@ -496,9 +497,17 @@ class _TtsSettingsPageState extends State<TtsSettingsPage> {
             obscureText: obscure,
             maxLines: maxLines,
             keyboardType: numeric ? TextInputType.number : null,
+            // mi 行内输入：字色 / hint 吃 token（审计 B5）。
+            style: MiTypography.dialogMessage.copyWith(
+              color: MiSettingsPalette.labelFor(MiTheme.modeOf(context)),
+            ),
+            cursorColor: MiColors.accent,
             decoration: InputDecoration(
               isDense: true,
               hintText: hint,
+              hintStyle: MiTypography.searchHint.copyWith(
+                color: MiSettingsPalette.chevronFor(MiTheme.modeOf(context)),
+              ),
               border: InputBorder.none,
             ),
           ),
