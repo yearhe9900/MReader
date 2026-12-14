@@ -24,6 +24,12 @@ import 'search_fakes.dart';
 void main() {
   capTestTimeout(); // 30s 超时兜底（见 test/test_config.dart）。
 
+  /// 书内搜索输入（B1 换 `MiSearchBar` 后 key 在栏上，`enterText` 要打内部 TextField）。
+  Finder searchInput() => find.descendant(
+        of: find.byKey(const Key('search-input')),
+        matching: find.byType(TextField),
+      );
+
   /// 把 [SearchSheet] 摆进最小 app（TextField / 主题依赖 MaterialApp）。
   Widget wrap(SearchSheet sheet) => MaterialApp(
         home: Scaffold(body: sheet),
@@ -77,7 +83,7 @@ void main() {
           jumped = hit;
         },
       )));
-      await tester.enterText(find.byKey(const Key('search-input')), 'alpha');
+      await tester.enterText(searchInput(), 'alpha');
       await tester.tap(find.byKey(const Key('search-submit')));
       await settle(tester, rounds: 10);
 
@@ -116,7 +122,7 @@ void main() {
         startSearch: starter(source),
         onJump: (SearchHit hit, String query) {},
       )));
-      await tester.enterText(find.byKey(const Key('search-input')), 'alpha');
+      await tester.enterText(searchInput(), 'alpha');
       await tester.tap(find.byKey(const Key('search-submit')));
       await tester.pump();
 
@@ -167,7 +173,7 @@ void main() {
           jumpedQuery = query;
         },
       )));
-      await tester.enterText(find.byKey(const Key('search-input')), '正文');
+      await tester.enterText(searchInput(), '正文');
       await tester.tap(find.byKey(const Key('search-submit')));
       await settle(tester, rounds: 10);
       await tester.tap(find.byKey(const Key('search-hit-0')));
@@ -199,10 +205,10 @@ void main() {
         startSearch: starter(source),
         onJump: (SearchHit hit, String query) {},
       )));
-      await tester.enterText(find.byKey(const Key('search-input')), 'alpha');
+      await tester.enterText(searchInput(), 'alpha');
       await tester.tap(find.byKey(const Key('search-submit')));
       await tester.pump();
-      await tester.enterText(find.byKey(const Key('search-input')), 'beta');
+      await tester.enterText(searchInput(), 'beta');
       await tester.tap(find.byKey(const Key('search-submit')));
       await tester.pump();
 
@@ -222,7 +228,7 @@ void main() {
         startSearch: starter(source),
         onJump: (SearchHit hit, String query) {},
       )));
-      await tester.enterText(find.byKey(const Key('search-input')), 'alpha');
+      await tester.enterText(searchInput(), 'alpha');
       await tester.tap(find.byKey(const Key('search-submit')));
       await settle(tester, rounds: 10);
 
@@ -238,7 +244,7 @@ void main() {
         startSearch: starter(source),
         onJump: (SearchHit hit, String query) {},
       )));
-      await tester.enterText(find.byKey(const Key('search-input')), 'alpha');
+      await tester.enterText(searchInput(), 'alpha');
       await tester.tap(find.byKey(const Key('search-submit')));
       await tester.pump();
       expect(source.cancels, hasLength(1));
@@ -258,7 +264,7 @@ void main() {
         startSearch: starter(source),
         onJump: (SearchHit hit, String query) {},
       )));
-      await tester.enterText(find.byKey(const Key('search-input')), 'alpha');
+      await tester.enterText(searchInput(), 'alpha');
       await tester.tap(find.byKey(const Key('search-submit')));
       await settle(tester, rounds: 10);
 
