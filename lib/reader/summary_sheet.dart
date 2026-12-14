@@ -446,9 +446,9 @@ class _SummarySheetState extends State<_SummarySheet> {
                       ),
                     ),
                   ),
-                IconButton(
+                MiIconButton(
                   key: const Key('summary-close'),
-                  icon: const Icon(Icons.close),
+                  icon: Icons.close,
                   tooltip: '关闭',
                   onPressed: () => Navigator.of(context).maybePop(),
                 ),

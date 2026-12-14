@@ -103,10 +103,10 @@ class _BookmarkSheetState extends State<BookmarkSheet> {
                       ? bookmark.chapterTitle
                       : '书签 ${index + 1}',
                   subtitle: _subtitle(bookmark),
-                  trailing: IconButton(
+                  trailing: MiIconButton(
                     key: Key('bookmark-delete-$index'),
                     tooltip: '删除书签',
-                    icon: const Icon(Icons.delete_outline),
+                    icon: Icons.delete_outline,
                     onPressed: () {
                       widget.onDelete(bookmark);
                       // 验收③：删除后列表**立即**更新，不等落盘。

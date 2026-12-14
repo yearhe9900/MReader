@@ -99,10 +99,10 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
       children: <Widget>[
         Row(
           children: <Widget>[
-            IconButton(
+            MiIconButton(
               key: const Key('reader-setting-font-dec'),
               tooltip: '减小字号',
-              icon: const Icon(Icons.text_decrease),
+              icon: Icons.text_decrease,
               onPressed: canShrink
                   ? () => _emit(_prefs.copyWith(
                         settings: _settingsWith(
@@ -125,10 +125,10 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
                 style: theme.textTheme.bodyMedium,
               ),
             ),
-            IconButton(
+            MiIconButton(
               key: const Key('reader-setting-font-inc'),
               tooltip: '增大字号',
-              icon: const Icon(Icons.text_increase),
+              icon: Icons.text_increase,
               onPressed: canGrow
                   ? () => _emit(_prefs.copyWith(
                         settings: _settingsWith(
@@ -189,10 +189,10 @@ class _ReadingAppearanceSheetState extends State<ReadingAppearanceSheet> {
         icon = Icons.format_align_right;
         tooltip = '宽边距（点击切换）';
     }
-    return IconButton(
+    return MiIconButton(
       key: const Key('reader-setting-margin'),
       tooltip: tooltip,
-      icon: Icon(icon),
+      icon: icon,
       onPressed: () {
         final PageMargin next;
         switch (current.pageMargin) {
