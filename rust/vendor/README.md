@@ -21,7 +21,23 @@
 | `rrk-pdf` | PDF：L1 文本抽取/重排 + L2 光栅 |
 | `rrk-kernel` | 会话编排（句柄表 + 格式注册 + 生命周期；`BookKind` 分流重排/页级） |
 
-**同步点**：上游 `rust_reader_kernel@1166e82`（`3c61d88..1166e82`，
+**同步点**：上游 `rust_reader_kernel@a1cec29`（`1166e82..a1cec29`，
+2026-12-11~14「Q1 内存 + 基线」批次）。要点：
+
+- **Q1 内存（rrk-mobi）**：`assemble_text` 单缓冲 + 预分配 textLength，
+  脏书兜底按需；open 期 `scan_segment_index` 流式取 has_text/title/char_len
+  （不再整章 decode+clean）；正文持 `Vec<u8>` 而非 `Arc<[u8]>`（消除
+  `Arc::from` 二次拷贝）。实测 24MiB 纯文 MOBI 开书峰值 4.53× → ~1×。
+- **fuzz 修复（rrk-markup）**：`flush()` 裁段尾空白后回写最后一条 inline
+  的 range；`clean_xhtml` 末尾对全部 inline 做与 links 同款钳制——修
+  fuzz「inline 区间越界」（`<pre>` 内 flush 误按非 Pre 裁剪）。
+- **范围**：仅 `rrk-mobi/src/lib.rs` 与 `rrk-markup/src/clean.rs` 两文件
+  （其余 crate 自 1166e82 无内容变更）；`rrk-ffi`/`rrk-layout`/`bindings`
+  未动，**桥面不变、无需 codegen**。
+- 验证：内核侧 `rrk-mobi` 24+1、`rrk-markup` 20、workspace release 全绿；
+  MReader 侧 `cargo test` + `flutter test` 见本 PR CI。
+
+前一同步点：上游 `rust_reader_kernel@1166e82`（`3c61d88..1166e82`，
 2026-12-08「ABI 14」批次）。要点：
 
 - **样式扩展**：`StyleFlags` 新增 `UNDERLINE` / `STRIKETHROUGH` /
