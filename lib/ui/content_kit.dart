@@ -26,10 +26,13 @@ import 'mi_like_ui/mi_like_ui.dart'
     show
         MiColors,
         MiDimens,
+        MiFloatingActionButton,
         MiPillTabPalette,
         MiPillTabMetrics,
         MiPressable,
+        MiSettingsPalette,
         MiSquircleBorder,
+        MiTheme,
         MiThemeMode,
         MiTypography;
 import 'settings_kit.dart';
@@ -70,6 +73,58 @@ abstract final class ContentStyles {
         fontWeight: FontWeight.w500,
         color: theme.colorScheme.onSurface,
       );
+}
+
+/// mi 圆形图标钮（底色 = 设置行按压灰，墨色 = 主前景）——Material `IconButton`
+/// 在内容层 / 弹层里的退场替代。形制与 `ask_panel._miIconButton` 同源：
+/// [MiFloatingActionButton] 小尺寸、无阴影，外包 [Tooltip]。
+class MiIconButton extends StatelessWidget {
+  const MiIconButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+    this.size = 32,
+    this.iconSize = 18,
+  });
+
+  /// 悬停提示（与旧 `IconButton.tooltip` 同语义）。
+  final String tooltip;
+
+  /// 图标字形。
+  final IconData icon;
+
+  /// 点按回调；null = 禁用（降透明、不响应）。
+  final VoidCallback? onPressed;
+
+  /// 圆钮直径（默认 32，行内尾随同档）。
+  final double size;
+
+  /// 图标边长（默认 18）。
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final MiThemeMode mode = MiTheme.modeOf(context);
+    // key 只挂外层（super.key）；内层 FAB 不再传 key，避免同 key 双命中。
+    return Tooltip(
+      message: tooltip,
+      child: MiFloatingActionButton(
+        size: size,
+        showShadow: false,
+        color: MiSettingsPalette.pressFor(mode),
+        themeMode: mode,
+        onPressed: onPressed,
+        child: Icon(
+          icon,
+          size: iconSize,
+          color: onPressed == null
+              ? MiSettingsPalette.labelFor(mode).withValues(alpha: 0.38)
+              : MiSettingsPalette.labelFor(mode),
+        ),
+      ),
+    );
+  }
 }
 
 /// 内容层列表行（[SettingsTile] 同款形态，去掉彩色图标块）：主文案

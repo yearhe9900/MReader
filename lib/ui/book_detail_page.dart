@@ -36,7 +36,7 @@ import '../settings/shelf_layout_store.dart';
 import '../stats/aggregator.dart';
 import '../stats/stats_service.dart';
 import 'content_constraints.dart';
-import 'content_kit.dart' show ContentStyles;
+import 'content_kit.dart' show ContentStyles, MiIconButton;
 import 'cover_picker.dart';
 import 'default_book_cover.dart';
 import 'glass_kit.dart';
@@ -751,8 +751,8 @@ class _BookDetailPageState extends State<BookDetailPage> {
                   child: SizedBox(
                     height: MiTopBarMetrics.backDiameter,
                     child: Center(
-                      child: IconButton(
-                        icon: const Icon(Icons.edit_outlined),
+                      child: MiIconButton(
+                        icon: Icons.edit_outlined,
                         tooltip: '编辑元数据',
                         onPressed: _busy ? null : _enterEdit,
                       ),
