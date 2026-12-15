@@ -105,12 +105,27 @@ void main() {
           prefix / PagePaginator.charCountOf(paras);
 
       // ② 朗读期间进度已落盘（数据面：段推进即写）。
-      final ReadingProgress? mid = await tester
-          .runAsync<ReadingProgress?>(() => progressStore.load('testbook01'));
-      expect(mid, isNotNull);
-      expect(mid!.chapterIndex, 0);
-      expect(mid.chapterHref, 'h1');
-      expect(mid.chapterPos, closeTo(expected, 1e-9));
+      // ⚠️ `_writeTtsProgress` 是 `unawaited`——固定 settle 轮数在慢 runner
+      // 上可能赶不上最后一笔落盘（本周偶发根因）。改为轮询等到位再断言。
+      ReadingProgress? mid;
+      await tester.runAsync(() async {
+        for (int i = 0; i < 100; i++) {
+          final ReadingProgress? m = await progressStore.load('testbook01');
+          mid = m;
+          if (m != null &&
+              m.chapterIndex == 0 &&
+              m.chapterHref == 'h1' &&
+              (m.chapterPos - expected).abs() < 1e-9) {
+            return;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      final ReadingProgress? midLoaded = mid;
+      expect(midLoaded, isNotNull, reason: '轮询 1s 内进度应落盘');
+      expect(midLoaded!.chapterIndex, 0);
+      expect(midLoaded.chapterHref, 'h1');
+      expect(midLoaded.chapterPos, closeTo(expected, 1e-9));
 
       // ① 关书：dispose 收尾保存走 override → 落点仍是朗读坐标，
       // 不被拖离后的视口坐标覆盖。
