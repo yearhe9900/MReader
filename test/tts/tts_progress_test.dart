@@ -105,24 +105,27 @@ void main() {
           prefix / PagePaginator.charCountOf(paras);
 
       // ② 朗读期间进度已落盘（数据面：段推进即写）。
-      // ⚠️ `_writeTtsProgress` 是 `unawaited`——固定 settle 轮数在慢 runner
-      // 上可能赶不上最后一笔落盘（本周偶发根因）。改为轮询等到位再断言。
+      // ⚠️ `_writeTtsProgress` 是 `unawaited`，且 save 续体在 FakeAsync 区——
+      // 只 runAsync 轮询推不动它（本周偶发根因，纯 runAsync 修不干净）。
+      // 改为 runAsync+pump 交替推进（同 settleUntil 口径）直到读到目标值。
       ReadingProgress? mid;
-      await tester.runAsync(() async {
-        for (int i = 0; i < 100; i++) {
-          final ReadingProgress? m = await progressStore.load('testbook01');
+      for (int i = 0; i < 150 && mid == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 8)),
+        );
+        await tester.pump(const Duration(milliseconds: 8));
+        final ReadingProgress? m = await tester
+            .runAsync<ReadingProgress?>(() => progressStore.load('testbook01'));
+        if (m != null &&
+            m.chapterIndex == 0 &&
+            m.chapterHref == 'h1' &&
+            (m.chapterPos - expected).abs() < 1e-9) {
           mid = m;
-          if (m != null &&
-              m.chapterIndex == 0 &&
-              m.chapterHref == 'h1' &&
-              (m.chapterPos - expected).abs() < 1e-9) {
-            return;
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 10));
         }
-      });
+      }
       final ReadingProgress? midLoaded = mid;
-      expect(midLoaded, isNotNull, reason: '轮询 1s 内进度应落盘');
+      expect(midLoaded, isNotNull,
+          reason: 'runAsync+pump 交替轮询内进度应落盘到朗读坐标');
       expect(midLoaded!.chapterIndex, 0);
       expect(midLoaded.chapterHref, 'h1');
       expect(midLoaded.chapterPos, closeTo(expected, 1e-9));
