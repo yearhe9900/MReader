@@ -3358,6 +3358,7 @@ class _ReaderPageState extends State<ReaderPage>
       alignment: Alignment.topCenter,
       child: PageContent(
         paragraphs: view.paragraphs,
+        tables: view.tables,
         lines: view.lines,
         page: page,
         config: cfg,
