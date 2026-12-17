@@ -357,6 +357,34 @@ class PagedScrollerState extends State<PagedScroller> {
   /// setState（build 期禁 setState；随后的自然 build 会用新偏移重算区间）。
   bool _suspendScrollHandling = false;
 
+  /// 采纳态（`_applyPagedViews` 的 pre-jump 窗口，item 38）：父层换视图时
+  /// **先推新视图/新参进滚动体再改像素**——从 pre-jump 到下一帧 rebuild 之间
+  /// 的采样（reprime 循环重入 / 停稳流 / 防抖定时器）必须按新布局换算；
+  /// 否则「旧布局 + 新像素」采出错位语义坐标，重落位把位置带走（漂 > 一道行）。
+  /// 父层同批视图经 didUpdateWidget 到达后清空（widget 重新成为真值）。
+  List<PagedChapterView>? _adoptedViews;
+  PaginationConfig? _adoptedConfig;
+
+  /// 布局耦合读取口：采纳窗口内优先用父层推来的新视图（与 [_layout] 同批）。
+  List<PagedChapterView> get _chapters => _adoptedViews ?? widget.chapters;
+
+  /// 排版参数读取口（同上：采纳窗口内用新参，与新行表同批）。
+  PaginationConfig get _cfg => _adoptedConfig ?? widget.config;
+
+  /// 采纳一批新视图 + 新排版参数（布局立即生效；**只准在同帧 pre-jump 前调**）。
+  ///
+  /// 必须与「像素已按新布局补偿」成对出现：只采纳不跳 = 新布局 + 旧像素，
+  /// 反向错位；只跳不采纳 = 旧布局 + 新像素（本条要修的竞态）。推迟帧末的
+  /// 跳转（`.late`）路径不采纳——那时 rebuild 先于跳转，旧+旧到新+新自然过渡。
+  void adoptViews(List<PagedChapterView> views, PaginationConfig config) {
+    _adoptedViews = views;
+    _adoptedConfig = config;
+    _layout = PagedLayout.build(
+      views,
+      paragraphSpacing: config.paragraphSpacing,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -390,6 +418,9 @@ class PagedScrollerState extends State<PagedScroller> {
         widget.chapters,
         paragraphSpacing: widget.config.paragraphSpacing,
       );
+      // 父层同批视图已到达：采纳态交还 widget（否则永久遮蔽后续真更新）。
+      _adoptedViews = null;
+      _adoptedConfig = null;
       // 内容变矮后偏移越界：收进上界（物理层也会自校正，这里显式收保证
       // 本帧 build 的可见区间即正确）。
       if (_scroll.hasClients && offset > maxScrollExtent) {
@@ -430,11 +461,12 @@ class PagedScrollerState extends State<PagedScroller> {
   /// （[_charStartAtY]），与 [offsetFor] 严格对偶成不动点（§2.84）：「采样→落位→
   /// 采样」不跨行、不复利，重开书不漂移。
   ScrollSample? sampleNow() {
-    if (widget.chapters.isEmpty) return null;
+    final List<PagedChapterView> views = _chapters;
+    if (views.isEmpty) return null;
     final double y = offset;
     int c = _layout.chapterAtOrBefore(y);
     if (c < 0) c = 0;
-    final PagedChapterView chapter = widget.chapters[c];
+    final PagedChapterView chapter = views[c];
     if (chapter.pages.isEmpty) return null;
 
     int p = _layout.pageAtOrBefore(c, y);
@@ -454,7 +486,7 @@ class PagedScrollerState extends State<PagedScroller> {
         chapter,
         page,
         pageY,
-        widget.config.paragraphSpacing,
+        _cfg.paragraphSpacing,
       );
     }
     return ScrollSample(
@@ -553,10 +585,10 @@ class PagedScrollerState extends State<PagedScroller> {
   /// 实例委托（当前布局 + 当前窗口）。
   double? offsetForCharOffset(String href, int charOffset) => offsetFor(
         _layout,
-        widget.chapters,
+        _chapters,
         href,
         charOffset,
-        paragraphSpacing: widget.config.paragraphSpacing,
+        paragraphSpacing: _cfg.paragraphSpacing,
       );
 
   /// 一次落位：算偏移 → clamp 上界 → 单跳（无校正环）。返回是否落位成功。

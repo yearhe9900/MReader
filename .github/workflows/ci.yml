@@ -4,8 +4,11 @@
 # 否则 FRB 加载不到动态库（本地会挂 30s 并连锁失败）。因此 test job 先
 # `cargo build --release` 再跑测试。
 #
-# 首版只跑「非 UI / 非 golden」的稳定分组；`test/ui` 与 `test/reader` 的
-# 全量回归在负责人真机 / 桌面上执行，后续再扩到 CI。
+# 首版只跑「非 UI / 非 golden」的稳定分组；`test/ui`（golden 截图，平台
+# 字体渲染敏感）仍留本地 / 真机执行。`test/reader` 已于 item 38 纳入 CI
+# （此前是盲区：翻页/采样类竞态只能靠本地偶发暴露）。收窄纪律：确因环境
+# 不稳定的用例**点名排除**并在下方注明原因与复现口径，不许整目录再砍；
+# 排除项逐个收窄回 CI。
 name: CI
 
 on:
@@ -57,8 +60,7 @@ jobs:
           test/epub
           test/tts
           test/stats
-          test/reader/q2_table_grid_test.dart
-          test/reader/q2_table_turn_mode_test.dart
+          test/reader
 
   rust:
     runs-on: ubuntu-latest
