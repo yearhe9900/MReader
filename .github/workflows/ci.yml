@@ -58,6 +58,7 @@ jobs:
           test/tts
           test/stats
           test/reader/q2_table_grid_test.dart
+          test/reader/q2_table_turn_mode_test.dart
 
   rust:
     runs-on: ubuntu-latest
