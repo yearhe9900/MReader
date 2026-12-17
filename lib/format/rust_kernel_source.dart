@@ -42,11 +42,15 @@ final RegExp _kernelImageMarker = RegExp('\u{FFFC}([^\u{FFFC}]*)\u{FFFC}');
 
 /// 织好宿主标记的一段正文 + 其在章文本中的**字节**区间（锚点切段用）。
 class WovenParagraph {
-  const WovenParagraph(this.text, this.start, this.end);
+  const WovenParagraph(this.text, this.start, this.end, {this.rows});
 
   final String text;
   final int start;
   final int end;
+
+  /// 表格行列（仅 `kind == "table"` 的块）：`rows[r][c]` = 第 r 行第 c 格文本
+  /// （格内图片已织入宿主标记）；普通段落为 `null`。宿主按此渲染真表格。
+  final List<List<String>>? rows;
 }
 
 /// 章节列表项的解析引用：内核章 id + 锚点切段区间（`from`/`to` 为字节偏移，
@@ -238,18 +242,42 @@ List<WovenParagraph> weaveChapter(rk.RkChapterText chapter) {
       blockEnd = cursor;
     }
 
-    int pos = 0;
-    for (final RegExpMatch m in _kernelImageMarker.allMatches(block.text)) {
-      handleText(block.text.substring(pos, m.start));
-      sb.write('\x00IMG:${m.group(1)}\x00');
-      pos = m.end;
+    // 行内图片标记织入（普通块整段扫；表格块逐格扫——格文本在章正文中
+    // 连续无分隔，分隔符由宿主视图补）。
+    void emitMarked(String source) {
+      int pos = 0;
+      for (final RegExpMatch m in _kernelImageMarker.allMatches(source)) {
+        handleText(source.substring(pos, m.start));
+        sb.write('\x00IMG:${m.group(1)}\x00');
+        pos = m.end;
+      }
+      handleText(source.substring(pos));
     }
-    handleText(block.text.substring(pos));
+
+    final List<List<String>>? tableRows = block.rows;
+    if (tableRows != null && tableRows.isNotEmpty) {
+      // 表格：逐格定位（格在章正文中背靠背，游标顺序前进），行/格间补
+      // 分隔符（章正文无分隔字节，不参与定位）。
+      for (int r = 0; r < tableRows.length; r++) {
+        if (r > 0) sb.write('\n');
+        for (int c = 0; c < tableRows[r].length; c++) {
+          if (c > 0) sb.write('\t');
+          emitMarked(tableRows[r][c]);
+        }
+      }
+    } else {
+      emitMarked(block.text);
+    }
 
     final String text = sb.toString();
     if (text.trim().isEmpty) continue;
     final int start = blockStart < 0 ? cursor : blockStart;
-    out.add(WovenParagraph(text, start, blockEnd < 0 ? start : blockEnd));
+    out.add(WovenParagraph(
+      text,
+      start,
+      blockEnd < 0 ? start : blockEnd,
+      rows: tableRows != null && tableRows.isNotEmpty ? tableRows : null,
+    ));
   }
   return out;
 }
@@ -607,15 +635,34 @@ class RustKernelSource implements BookSource {
     final List<WovenParagraph> woven = weaveChapter(text);
     final int? from = ref.from;
     final int? to = ref.to;
-    final List<String> paragraphs = <String>[
+    final List<WovenParagraph> kept = <WovenParagraph>[
       for (final WovenParagraph w in woven)
         if ((from == null || w.start >= from) && (to == null || w.start < to))
-          w.text,
+          w,
     ];
+    final List<String> rawTexts = <String>[for (final WovenParagraph w in kept) w.text];
     // 标题剥离：UI 单独渲染章标题，正文首段与之重复则剥去（同 Dart 抽取口径）。
-    return ChapterContent.paragraphs(
-      stripDuplicateHeading(paragraphs, _chapters![chapterIndex].title),
-    );
+    final List<String> paragraphs = stripDuplicateHeading(
+        rawTexts, _chapters![chapterIndex].title);
+    // 表格索引对齐：标题剥离只动首段（删掉或并入次段，长度恰减 1），故
+    // key≥1 整体前移一位、key 0 随首段丢弃。
+    Map<int, List<List<String>>>? tables;
+    final Map<int, List<List<String>>> rawTables = <int, List<List<String>>>{
+      for (int i = 0; i < kept.length; i++)
+        if (kept[i].rows != null) i: kept[i].rows!,
+    };
+    if (rawTables.isNotEmpty) {
+      if (paragraphs.length < rawTexts.length) {
+        final Map<int, List<List<String>>> shifted = <int, List<List<String>>>{
+          for (final MapEntry<int, List<List<String>>> e in rawTables.entries)
+            if (e.key > 0) e.key - 1: e.value,
+        };
+        tables = shifted.isEmpty ? null : shifted;
+      } else {
+        tables = rawTables;
+      }
+    }
+    return ChapterContent.paragraphs(paragraphs, tables: tables);
   }
 
   @override

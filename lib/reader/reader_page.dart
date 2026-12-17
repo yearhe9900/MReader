@@ -72,6 +72,7 @@ import 'bookmark.dart';
 import 'bookmark_sheet.dart';
 import 'bookmark_store.dart';
 import 'chapter_cache.dart';
+import 'reader_table.dart';
 import 'control_bar.dart';
 import 'image_cache.dart';
 import 'image_dimensions.dart';
@@ -5583,17 +5584,26 @@ class _ReaderPageState extends State<ReaderPage>
                 // `TTS-02` ①：朗读段底色（恒定包装，翻转零重建）。
                 active: _speaking?.chapterIndex == index &&
                     _speaking?.paraIndex == p,
-                child: InlineParagraph(
-                  // `TTS-01`：段落 key 供朗读起点命中（findParagraphAt）。
-                  key: paragraphKey(chapter.href, p),
-                  text: withFirstLineIndent(paragraphs[p]),
-                  style: bodyStyle,
-                  resolveImage: _resolveImage,
-                  onLinkTap: _onLinkTapped,
-                  // CNT-06 验收②：搜索跳转后关键词高亮（空 = 不高亮）。
-                  highlightQuery:
-                      _searchHighlight.isEmpty ? null : _searchHighlight,
-                ),
+                // Q2：表格段渲染真表格（连续滚动主路径；分页视图仍按
+                // paragraphList 行主序消费）。朗读 key 同挂在表格上，
+                // findParagraphAt / 段高亮口径不变。
+                child: content.tables?.containsKey(p) == true
+                    ? ReaderTable(
+                        key: paragraphKey(chapter.href, p),
+                        rows: content.tables![p]!,
+                        style: bodyStyle,
+                      )
+                    : InlineParagraph(
+                        // `TTS-01`：段落 key 供朗读起点命中（findParagraphAt）。
+                        key: paragraphKey(chapter.href, p),
+                        text: withFirstLineIndent(paragraphs[p]),
+                        style: bodyStyle,
+                        resolveImage: _resolveImage,
+                        onLinkTap: _onLinkTapped,
+                        // CNT-06 验收②：搜索跳转后关键词高亮（空 = 不高亮）。
+                        highlightQuery:
+                            _searchHighlight.isEmpty ? null : _searchHighlight,
+                      ),
               ),
             ),
         ],
