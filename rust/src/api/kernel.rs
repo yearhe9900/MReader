@@ -104,7 +104,8 @@ pub struct RkTocNode {
 ///
 /// 文本里的行内图片标记是**内核格式** `\u{FFFC}<key>\u{FFFC}`（宿主适配层转换）。
 pub struct RkBlock {
-    /// `h`（标题）/ `p`（段落）/ `img`（块级图片，[Self::text] 即标记串）。
+    /// `h`（标题）/ `p`（段落）/ `img`（块级图片，[Self::text] 即标记串）/
+    /// `table`（表格，[Self::rows] 给出行列）。
     pub kind: String,
     /// 块级纯文本；行内图片以 `\u{FFFC}<key>\u{FFFC}` 内嵌。
     pub text: String,
@@ -115,6 +116,9 @@ pub struct RkBlock {
     /// 图片 key（仅 `img`；包内绝对路径）。
     pub key: Option<String>,
     pub alt: Option<String>,
+    /// 表格行列（仅 `kind == "table"`）：`rows[r][c]` = 第 r 行第 c 格文本，
+    /// 格内图片同样以 `\u{FFFC}<key>\u{FFFC}` 标记；宿主按此渲染真表格。
+    pub rows: Option<Vec<Vec<String>>>,
 }
 
 /// 正文内链区间（清洗后章文本的字节区间 → 目标 href）。
@@ -212,6 +216,7 @@ fn plain_blocks(text: &str, blocks: &[rrk_model::Block]) -> Vec<RkBlock> {
                 indent: false,
                 key: None,
                 alt: None,
+                rows: None,
             },
             // 上游 `ParagraphRole`（语义角色）→ FRB 镜像的 `indent: bool`：
             // 宿主契约不变，缩进判据统一交给 `indentable()`。
@@ -222,6 +227,7 @@ fn plain_blocks(text: &str, blocks: &[rrk_model::Block]) -> Vec<RkBlock> {
                 indent: (*role).indentable(),
                 key: None,
                 alt: None,
+                rows: None,
             },
             PlainBlock::Image { key, alt } => RkBlock {
                 kind: "img".to_string(),
@@ -235,6 +241,30 @@ fn plain_blocks(text: &str, blocks: &[rrk_model::Block]) -> Vec<RkBlock> {
                 indent: false,
                 key: Some(key.0.clone()),
                 alt: alt.clone(),
+                rows: None,
+            },
+            // 表格：text 为格文本拼接（朗读/查找同源）；rows 按格区间切出
+            // 行列（宿主渲染真表格用）。
+            PlainBlock::Table { text: t, rows } => RkBlock {
+                kind: "table".to_string(),
+                text: t.clone(),
+                level: 0,
+                indent: false,
+                key: None,
+                alt: None,
+                rows: Some(
+                    rows.iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(|r| {
+                                    t.get(r.start as usize..r.end as usize)
+                                        .unwrap_or_default()
+                                        .to_string()
+                                })
+                                .collect()
+                        })
+                        .collect(),
+                ),
             },
         })
         .collect()

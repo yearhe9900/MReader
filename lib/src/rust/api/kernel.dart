@@ -169,7 +169,8 @@ Future<String> kernelSliceText({
 ///
 /// 文本里的行内图片标记是**内核格式** `\u{FFFC}<key>\u{FFFC}`（宿主适配层转换）。
 class RkBlock {
-  /// `h`（标题）/ `p`（段落）/ `img`（块级图片，[Self::text] 即标记串）。
+  /// `h`（标题）/ `p`（段落）/ `img`（块级图片，[Self::text] 即标记串）/
+  /// `table`（表格，[Self::rows] 给出行列）。
   final String kind;
 
   /// 块级纯文本；行内图片以 `\u{FFFC}<key>\u{FFFC}` 内嵌。
@@ -185,6 +186,10 @@ class RkBlock {
   final String? key;
   final String? alt;
 
+  /// 表格行列（仅 `kind == "table"`）：`rows[r][c]` = 第 r 行第 c 格文本，
+  /// 格内图片同样以 `\u{FFFC}<key>\u{FFFC}` 标记；宿主按此渲染真表格。
+  final List<List<String>>? rows;
+
   const RkBlock({
     required this.kind,
     required this.text,
@@ -192,6 +197,7 @@ class RkBlock {
     required this.indent,
     this.key,
     this.alt,
+    this.rows,
   });
 
   @override
@@ -201,7 +207,8 @@ class RkBlock {
       level.hashCode ^
       indent.hashCode ^
       key.hashCode ^
-      alt.hashCode;
+      alt.hashCode ^
+      rows.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -213,7 +220,8 @@ class RkBlock {
           level == other.level &&
           indent == other.indent &&
           key == other.key &&
-          alt == other.alt;
+          alt == other.alt &&
+          rows == other.rows;
 }
 
 /// 内容级缓存命中统计快照（体检 / 日志用；未配置缓存时全 0）。

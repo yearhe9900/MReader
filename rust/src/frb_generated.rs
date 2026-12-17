@@ -875,6 +875,18 @@ impl SseDecode for Vec<String> {
     }
 }
 
+impl SseDecode for Vec<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<Vec<String>>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1016,6 +1028,17 @@ impl SseDecode for Option<u32> {
     }
 }
 
+impl SseDecode for Option<Vec<Vec<String>>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<Vec<String>>>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::api::kernel::RkBlock {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1025,6 +1048,7 @@ impl SseDecode for crate::api::kernel::RkBlock {
         let mut var_indent = <bool>::sse_decode(deserializer);
         let mut var_key = <Option<String>>::sse_decode(deserializer);
         let mut var_alt = <Option<String>>::sse_decode(deserializer);
+        let mut var_rows = <Option<Vec<Vec<String>>>>::sse_decode(deserializer);
         return crate::api::kernel::RkBlock {
             kind: var_kind,
             text: var_text,
@@ -1032,6 +1056,7 @@ impl SseDecode for crate::api::kernel::RkBlock {
             indent: var_indent,
             key: var_key,
             alt: var_alt,
+            rows: var_rows,
         };
     }
 }
@@ -1384,6 +1409,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::kernel::RkBlock {
             self.indent.into_into_dart().into_dart(),
             self.key.into_into_dart().into_dart(),
             self.alt.into_into_dart().into_dart(),
+            self.rows.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1739,6 +1765,16 @@ impl SseEncode for Vec<String> {
     }
 }
 
+impl SseEncode for Vec<Vec<String>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <Vec<String>>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1859,6 +1895,16 @@ impl SseEncode for Option<u32> {
     }
 }
 
+impl SseEncode for Option<Vec<Vec<String>>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<Vec<String>>>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::kernel::RkBlock {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1868,6 +1914,7 @@ impl SseEncode for crate::api::kernel::RkBlock {
         <bool>::sse_encode(self.indent, serializer);
         <Option<String>>::sse_encode(self.key, serializer);
         <Option<String>>::sse_encode(self.alt, serializer);
+        <Option<Vec<Vec<String>>>>::sse_encode(self.rows, serializer);
     }
 }
 

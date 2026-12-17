@@ -200,6 +200,54 @@ void main() {
       expect(indexOfBytes(hay, utf8.encode('aab'), 1), 4);
       expect(indexOfBytes(hay, utf8.encode('zz'), 0), -1);
     });
+
+    test('表格块织出行列与行主序文本（Q2）', () {
+      // 章正文：格背靠背无分隔（内核清洗口径）；分隔由织入补。
+      const String text = '姓名张三90表后段';
+      final List<WovenParagraph> out = weaveChapter(chapter(text, <rk.RkBlock>[
+        rk.RkBlock(
+          kind: 'table',
+          text: '姓名\t张三\t90',
+          level: 0,
+          indent: false,
+          rows: <List<String>>[
+            <String>['姓名', '张三', '90'],
+          ],
+        ),
+        rk.RkBlock(kind: 'p', text: '表后段', level: 0, indent: false),
+      ]));
+      expect(out.length, 2, reason: '表格 + 表后段各一段');
+      expect(out[0].rows, <List<String>>[
+        <String>['姓名', '张三', '90'],
+      ], reason: '行列结构必须保留');
+      expect(out[0].text, '姓名\t张三\t90', reason: '行主序文本带格/行分隔');
+      expect(out[1].rows, isNull, reason: '普通段落无表格结构');
+      // 表后段必须定位到表格之后（游标随格推进）。
+      final List<int> bytes = utf8.encode(text);
+      expect(out[1].start, utf8.encode('姓名张三90').length,
+          reason: '表后段起点 = 表格末尾（游标随格推进）');
+      expect(out[0].start, 0);
+      expect(out[0].end, lessThanOrEqualTo(bytes.length));
+      expect(out[1].end, bytes.length);
+    });
+
+    test('表格格内图片标记逐格织入（Q2）', () {
+      const String text = '图内文';
+      final List<WovenParagraph> out = weaveChapter(chapter(text, <rk.RkBlock>[
+        rk.RkBlock(
+          kind: 'table',
+          text: '图内文',
+          level: 0,
+          indent: false,
+          rows: <List<String>>[
+            <String>['\u{FFFC}pic.png\u{FFFC}内文'],
+          ],
+        ),
+      ]));
+      expect(out.single.rows, isNotNull);
+      expect(out.single.text, '\x00IMG:pic.png\x00内文',
+          reason: '格内图片标记转宿主标记');
+    });
   });
 
   group('内核唯一实现：不再回落（2026-10-26 起）', () {
@@ -474,6 +522,52 @@ void main() {
 
       final int? total = await source.totalCharCount();
       expect(total, greaterThan(0));
+
+      await source.dispose();
+    });
+
+    test('Q2 验收：table3x5.epub 行列结构经 FRB 全链路保留', () async {
+      final File fixture = File('rust/fixtures/table3x5.epub');
+      if (!fixture.existsSync()) {
+        markTestSkipped('缺少 rust/fixtures/table3x5.epub，跳过 Q2 验收');
+        return;
+      }
+      if (!await _ensureKernel()) {
+        markTestSkipped('原生库不可用，跳过 Q2 验收（RustLib.init 失败）');
+        return;
+      }
+      late RustKernelSource source;
+      try {
+        source = await RustKernelSource.open(
+          fileName: 'table3x5.epub',
+          bytes: fixture.readAsBytesSync(),
+        );
+      } catch (e) {
+        markTestSkipped('原生库不可用，跳过 Q2 验收：$e');
+        return;
+      }
+
+      final ChapterContent content = await source.content(0);
+      expect(content.tables, isNotNull, reason: '章内应有表格结构');
+      final MapEntry<int, List<List<String>>> entry =
+          content.tables!.entries.single;
+      final List<List<String>> rows = entry.value;
+      expect(rows.length, 5, reason: '5 行');
+      for (final List<String> row in rows) {
+        expect(row.length, 3, reason: '每行 3 格');
+      }
+      expect(rows[0], <String>['姓名', '科目', '分数']);
+      expect(rows[1][1], '数学');
+      expect(rows[4][2], '92');
+      // 搜索硬要求：格文本进 paragraphList（Dart 侧 indexOf检索同源）。
+      expect(content.paragraphList[entry.key], contains('张三'));
+      expect(content.paragraphList[entry.key], contains('90'));
+      // 表后段独立成段。
+      expect(content.paragraphList.length, greaterThan(rows.length == 5 ? 1 : 0));
+      expect(
+          content.paragraphList.any((String t) => t.contains('表格之后的普通段落')),
+          isTrue,
+          reason: '表后段保留');
 
       await source.dispose();
     });

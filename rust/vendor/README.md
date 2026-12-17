@@ -21,7 +21,29 @@
 | `rrk-pdf` | PDF：L1 文本抽取/重排 + L2 光栅 |
 | `rrk-kernel` | 会话编排（句柄表 + 格式注册 + 生命周期；`BookKind` 分流重排/页级） |
 
-**同步点**：上游 `rust_reader_kernel@a1cec29`（`1166e82..a1cec29`，
+**同步点**：上游 `rust_reader_kernel@1bebdee`（`a1cec29..1bebdee`，
+2026-12-15~16「Q2 表格 + Q6 mtime」批次）。要点：
+
+- **Q2 表格全链路（ABI 15）**：`Block::Table`（行主序 `rows[r][c]`）→
+  clean.rs `table/tr/td/th` 状态机（thead/tbody 穿过、空表不产出、嵌套表
+  文本并入当前格）→ flatten / block_parts → 分页行主序排版 →
+  `blocks_json` 出 `"type":"table"` + 格区间二维数组 → 内容缓存 codec 增
+  表格标签（旧缓存自动失效重算）。`PlainBlock::Table` = 格文本拼接
+  （格间 `\t`、行间 `\n`）+ 每格区间；`search_text` 含格文本（搜得到表
+  里的字，命中可回锚点）。
+- **Q6 缓存 mtime（rrk-source）**：大文件 `FileSource::fast_fingerprint`
+  混入 `mtime_nanos`（size+采样+mtime 同链）；小文件（≤4MiB）保持全流
+  哈希，路径源 == 内存源不变。
+- **范围**：6 文件——`rrk-model/src/lib.rs`、`rrk-markup/src/clean.rs`、
+  `rrk-source/src/lib.rs`、`rrk-epub/src/lib.rs`、`rrk-search/src/lib.rs`、
+  `rrk-kernel/src/codec.rs`；fixture 新增 `rust/fixtures/table3x5.epub`
+  （Q2 验收样本）。`rrk-ffi`/`rrk-layout`/`bindings` 在 vendored 集合
+  之外（ABI 15 五处门禁在内核仓库）；宿主 FRB 面 `RkBlock` 增 `rows`
+  字段（codegen 2.13.0 已重新生成）。
+- 验证：MReader `cargo test --workspace` 192 绿 + `flutter test`（含
+  `table3x5.epub` FRB 全链路行列验收）；内核侧 workspace 233 绿。
+
+前一同步点：上游 `rust_reader_kernel@a1cec29`（`1166e82..a1cec29`，
 2026-12-11~14「Q1 内存 + 基线」批次）。要点：
 
 - **Q1 内存（rrk-mobi）**：`assemble_text` 单缓冲 + 预分配 textLength，
