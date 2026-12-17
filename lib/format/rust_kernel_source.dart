@@ -40,6 +40,11 @@ import 'natural_sort.dart';
 /// 内核图片标记：`\u{FFFC}<key>\u{FFFC}`（key 不含 U+FFFC，无需转义）。
 final RegExp _kernelImageMarker = RegExp('\u{FFFC}([^\u{FFFC}]*)\u{FFFC}');
 
+/// 格内图片标记转宿主格式（`\u{FFFC}key\u{FFFC}` → `\x00IMG:key\x00`）——
+/// 表格 rows 出口与 text 出口同标记口径。
+String _kernelCellToHost(String cell) => cell.replaceAllMapped(
+    _kernelImageMarker, (Match m) => '\x00IMG:${m.group(1)}\x00');
+
 /// 织好宿主标记的一段正文 + 其在章文本中的**字节**区间（锚点切段用）。
 class WovenParagraph {
   const WovenParagraph(this.text, this.start, this.end, {this.rows});
@@ -254,15 +259,17 @@ List<WovenParagraph> weaveChapter(rk.RkChapterText chapter) {
       handleText(source.substring(pos));
     }
 
-    final List<List<String>>? tableRows = block.rows;
-    if (tableRows != null && tableRows.isNotEmpty) {
+    final List<List<String>>? kernelRows = block.rows;
+    if (kernelRows != null && kernelRows.isNotEmpty) {
       // 表格：逐格定位（格在章正文中背靠背，游标顺序前进），行/格间补
-      // 分隔符（章正文无分隔字节，不参与定位）。
-      for (int r = 0; r < tableRows.length; r++) {
+      // 分隔符（章正文无分隔字节，不参与定位）。rows 出口与 text 同格式——
+      // 内核 `\u{FFFC}` 图片标记转宿主 `\x00IMG:` 标记（两端不转则同一格
+      // 两种标记，渲染/量测对不上）。
+      for (int r = 0; r < kernelRows.length; r++) {
         if (r > 0) sb.write('\n');
-        for (int c = 0; c < tableRows[r].length; c++) {
+        for (int c = 0; c < kernelRows[r].length; c++) {
           if (c > 0) sb.write('\t');
-          emitMarked(tableRows[r][c]);
+          emitMarked(kernelRows[r][c]);
         }
       }
     } else {
@@ -276,7 +283,14 @@ List<WovenParagraph> weaveChapter(rk.RkChapterText chapter) {
       text,
       start,
       blockEnd < 0 ? start : blockEnd,
-      rows: tableRows != null && tableRows.isNotEmpty ? tableRows : null,
+      rows: kernelRows != null && kernelRows.isNotEmpty
+          ? <List<String>>[
+              for (final List<String> row in kernelRows)
+                <String>[
+                  for (final String cell in row) _kernelCellToHost(cell),
+                ],
+            ]
+          : null,
     ));
   }
   return out;

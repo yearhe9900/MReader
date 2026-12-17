@@ -39,6 +39,7 @@ class PagedChapterView {
     required this.pages,
     this.headingHeight = 0,
     this.heading,
+    this.tables,
   });
 
   /// 章标识（采样 / 落位按它定位章）。
@@ -46,6 +47,10 @@ class PagedChapterView {
 
   /// 章节原文段落（与测量输入同一列表；`PageContent` 渲染用）。
   final List<String> paragraphs;
+
+  /// 表格行列（`ChapterContent.tables` 同源引用；段下标 → rows）。命中的段
+  /// 由 [PageContent] 渲染成 ReaderTable 网格——量测侧同源（行高对拍契约）。
+  final Map<int, List<List<String>>>? tables;
 
   /// 章行表（与 [pages] 同一快照；`PageContent` 平移量与渲染同源）。
   final List<MeasuredLine> lines;
@@ -670,6 +675,7 @@ class PagedScrollerState extends State<PagedScroller> {
           alignment: Alignment.topCenter,
           child: PageContent(
             paragraphs: chapter.paragraphs,
+            tables: chapter.tables,
             lines: chapter.lines,
             page: chapter.pages[e.pageIndex],
             config: widget.config,

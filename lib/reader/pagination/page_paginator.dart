@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import '../../typography/typeset.dart';
 import '../image_dimensions.dart';
+import '../reader_table.dart';
 import 'page_breaker.dart';
 
 /// 图片占位尺寸（= `typeset.dart` 里 `_InlineImage` 加载态 / 错误态的 48×48）。
@@ -231,6 +232,7 @@ abstract final class PagePaginator {
     int startIndex = 0,
     int baseOffset = 0,
     Map<String, Size>? imageSizes,
+    Map<int, List<List<String>>>? tables,
   }) {
     assert(config.pageWidth > 0 && config.pageHeight > 0, '分页宽高必须为正');
     final List<MeasuredLine> lines = <MeasuredLine>[];
@@ -239,6 +241,46 @@ abstract final class PagePaginator {
     for (int p = 0; p < paragraphs.length; p++) {
       final int index = startIndex + p;
       final String raw = paragraphs[p];
+
+      // 表格段（tables 以**章内绝对段下标**为键）→ 行级量测：每行一条
+      // MeasuredLine（行高与 ReaderTable 渲染同源），切页天然行对齐、长表可
+      // 跨页且行不劈；行尾给 paragraphEnd（每行末都是自然断点，防断句回拉
+      // 白扔页底）。跳过投影：表格不加首行缩进、格标记由量测/渲染各自剥。
+      final List<List<String>>? tableRows = tables?[index];
+      if (tableRows != null) {
+        final List<double> rowHeights = ReaderTable.measureRowHeights(
+          rows: tableRows,
+          pageWidth: config.pageWidth,
+          style: config.textStyle,
+          textScaleFactor: config.textScaleFactor,
+        );
+        if (rowHeights.isNotEmpty) {
+          // 行字符区间取自原文拼接（格间制表、行间换行，与织入口径一致）——
+          // 行高取 tables（与渲染对拍同源），区间取 raw（与进度偏移同源）。
+          final List<String> rawRows = raw.split('\n');
+          int cursorInPara = 0;
+          for (int r = 0; r < rowHeights.length; r++) {
+            final int rowLen = r < rawRows.length
+                ? rawRows[r].length
+                : tableRows[r].join('\t').length;
+            // 行间 \n 并进**前一行**的 end：行区间必须连续无缝（页区间
+            // start(i) == end(i-1)，进度偏移不落空档）；末行止于段末。
+            final bool notLast = r < rowHeights.length - 1;
+            final int lineEnd = cursorInPara + rowLen + (notLast ? 1 : 0);
+            lines.add(MeasuredLine(
+              start: paragraphBase + cursorInPara,
+              end: paragraphBase + lineEnd,
+              height: rowHeights[r],
+              paragraphIndex: index,
+              quality: LineBreakQuality.paragraphEnd,
+            ));
+            cursorInPara = lineEnd;
+          }
+        }
+        paragraphBase += raw.length;
+        continue;
+      }
+
       final VisibleProjection projection = project(raw, config.textStyle);
 
       if (projection.visible.isNotEmpty) {

@@ -2004,6 +2004,7 @@ class _ReaderPageState extends State<ReaderPage>
         out.add(PagedChapterView(
           href: chapters[i].href,
           paragraphs: content.paragraphList,
+          tables: content.tables,
           lines: pag.lines,
           pages: pag.pages,
           headingHeight: _headingHeightOf(i, cfg),
@@ -2271,11 +2272,14 @@ class _ReaderPageState extends State<ReaderPage>
       config: cfg,
       targetCharOffset: charOffset,
       headingHeight: _headingHeightOf(index, cfg),
+      tables: content.tables,
       prevHref: prevOk ? chapters[index - 1].href : null,
       prevParagraphs: prevOk ? prev.paragraphList : null,
+      prevTables: prevOk ? prev.tables : null,
       prevHeadingHeight: prevOk ? _headingHeightOf(index - 1, cfg) : 0,
       nextHref: nextOk ? chapters[index + 1].href : null,
       nextParagraphs: nextOk ? next.paragraphList : null,
+      nextTables: nextOk ? next.tables : null,
       nextHeadingHeight: nextOk ? _headingHeightOf(index + 1, cfg) : 0,
       budget: burstBudget,
     );
@@ -2777,6 +2781,7 @@ class _ReaderPageState extends State<ReaderPage>
       scheduler.setWindow(
         prevHref: chapters[i].href,
         prevParagraphs: content.paragraphList,
+        prevTables: content.tables,
         prevHeadingHeight: _headingHeightOf(i, cfg),
       );
     }
@@ -3091,6 +3096,7 @@ class _ReaderPageState extends State<ReaderPage>
               paragraphs: content.paragraphList,
               config: cfg,
               headingHeight: _headingHeightOf(target, cfg),
+              tables: content.tables,
             );
           }
           _registerWindowUnpaginated();

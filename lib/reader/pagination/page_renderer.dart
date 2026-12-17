@@ -20,6 +20,7 @@ import 'package:flutter/widgets.dart';
 import '../../typography/typeset.dart';
 import '../highlight_follow.dart';
 import '../paragraph_probe.dart';
+import '../reader_table.dart';
 import 'page_breaker.dart';
 import 'page_paginator.dart';
 
@@ -53,10 +54,15 @@ class PageContent extends StatelessWidget {
     this.chapterHref,
     this.speakingPara,
     this.clipHeight,
+    this.tables,
   });
 
   /// 章节原文段落（`ExtractedSection.paragraphs`，与测量输入同一列表）。
   final List<String> paragraphs;
+
+  /// 表格行列（段下标 → rows；与量测同源）。命中的段渲染 [ReaderTable]
+  /// 网格而非文本段——行高由量测按同一几何给出（对拍契约）。
+  final Map<int, List<List<String>>>? tables;
 
   /// 章行表（与 [page] 同一快照；只追加的活列表，见文件头契约）。
   final List<MeasuredLine> lines;
@@ -108,16 +114,23 @@ class PageContent extends StatelessWidget {
       if (p > pStart) {
         children.add(SizedBox(height: config.paragraphSpacing));
       }
+      final List<List<String>>? tableRows = tables?[p];
       children.add(SpeakingHighlight(
         active: speakingPara == p,
-        child: InlineParagraph(
-          key: chapterHref == null ? null : paragraphKey(chapterHref!, p),
-          text: withFirstLineIndent(paragraphs[p]),
-          style: config.textStyle,
-          resolveImage: resolveImage,
-          onLinkTap: onLinkTap,
-          highlightQuery: highlightQuery,
-        ),
+        child: tableRows != null
+            ? ReaderTable(
+                key: chapterHref == null ? null : paragraphKey(chapterHref!, p),
+                rows: tableRows,
+                style: config.textStyle,
+              )
+            : InlineParagraph(
+                key: chapterHref == null ? null : paragraphKey(chapterHref!, p),
+                text: withFirstLineIndent(paragraphs[p]),
+                style: config.textStyle,
+                resolveImage: resolveImage,
+                onLinkTap: onLinkTap,
+                highlightQuery: highlightQuery,
+              ),
       ));
     }
 

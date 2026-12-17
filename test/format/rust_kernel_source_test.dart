@@ -231,6 +231,26 @@ void main() {
       expect(out[1].end, bytes.length);
     });
 
+    test('表格 rows 出口与 text 同宿主标记口径（Q2-B）', () {
+      // 内核 \u{FFFC} 标记必须在 rows 里转成宿主 \x00IMG: 标记——
+      // 两端不转则同一格两种标记，渲染/量测/搜索对不上。
+      const String text = '图内文';
+      final List<WovenParagraph> out = weaveChapter(chapter(text, <rk.RkBlock>[
+        rk.RkBlock(
+          kind: 'table',
+          text: '图内文',
+          level: 0,
+          indent: false,
+          rows: <List<String>>[
+            <String>['\u{FFFC}pic.png\u{FFFC}内文'],
+          ],
+        ),
+      ]));
+      expect(out.single.rows!.single.single, '\x00IMG:pic.png\x00内文',
+          reason: 'rows 格内标记 = 宿主格式（与 text 织入结果同口径）');
+      expect(out.single.text, '\x00IMG:pic.png\x00内文');
+    });
+
     test('表格格内图片标记逐格织入（Q2）', () {
       const String text = '图内文';
       final List<WovenParagraph> out = weaveChapter(chapter(text, <rk.RkBlock>[
