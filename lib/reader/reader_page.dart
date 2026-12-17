@@ -2462,7 +2462,11 @@ class _ReaderPageState extends State<ReaderPage>
   /// 晚到一步会把**已收敛的落点拖回旧目标**，采样从此停在错章。故回调开头先比
   /// [`_jumpSeq`]：期间有任何更新的跳转即作废（`skip=superseded`），
   /// 新意图永远压过旧意图。
-  void _jumpPaged(double target, {String why = 'prime'}) {
+  void _jumpPaged(
+    double target, {
+    String why = 'prime',
+    VoidCallback? beforeJump,
+  }) {
     final ScrollController? controller = _controller;
     if (controller == null || !controller.hasClients) return;
     final double pixels = controller.position.pixels;
@@ -2470,6 +2474,10 @@ class _ReaderPageState extends State<ReaderPage>
     if ((target - pixels).abs() < 0.01) return;
     if (target >= 0 && target <= controller.position.maxScrollExtent) {
       _notePagedMove(why, pixels, target, seq: seq);
+      // 同帧立即跳：改像素前的钩子（`_applyPagedViews` 用它先把新视图采纳进
+      // 滚动体——「新布局 + 新像素」窗口内采样才不错位，item 38）。
+      // 推迟帧末的 `.late` 路径**不调**：那时 rebuild 先于跳转，无错位窗口。
+      beforeJump?.call();
       _pagedOp(() => controller.jumpTo(target));
       return;
     }
@@ -2601,7 +2609,16 @@ class _ReaderPageState extends State<ReaderPage>
         }
       }
     }
-    if (target != null) _jumpPaged(target, why: 'views'); // pre-jump 在 setState 前
+    // pre-jump 在 setState 前；同帧跳前先把新视图采纳进滚动体（item 38）——
+    // 否则跳完到 rebuild 之间「旧布局 + 新像素」的采样会把错位坐标重新落位，
+    // 收尾位置漂走（reprime_window_test ③ 实测漂 144 字符 > 一道行容差）。
+    if (target != null) {
+      _jumpPaged(
+        target,
+        why: 'views',
+        beforeJump: () => _scroller?.adoptViews(views, cfg),
+      );
+    }
     // 窗口章 = 正在渲染的章：必须留在分页缓存里（读路径 [_paginatedOf] 走只读
     // `peek`、不参与 LRU 提位 ⇒ 被淘汰即静默退化为占位带、锚点以上布局塌陷
     // ⇒ 像素→章 采样错位并落盘。见 `PaginationCache.put`）。
