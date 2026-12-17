@@ -43,6 +43,7 @@ class IncrementalPaginator {
     required this.config,
     this.headingHeight = 0,
     this.imageSizes,
+    this.tables,
     this.targetCharOffset = 0,
   })  : totalChars = PagePaginator.charCountOf(paragraphs),
         _complete = paragraphs.isEmpty,
@@ -71,6 +72,11 @@ class IncrementalPaginator {
   /// 由调度方 `invalidateForImageSizes()` 显式重分页，不走配置失效。
   /// null / 未命中 → 48×48 占位回退。
   final Map<String, Size>? imageSizes;
+
+  /// 表格行列（章内绝对段下标 → rows；`ChapterContent.tables` 同源引用）。
+  /// 测量按行走 ReaderTable 同源行高——**每条测量路径都必须带上**，漏传会把
+  /// 表格段按文本量测，与渲染的网格高度错位（切页切错）。
+  final Map<int, List<List<String>>>? tables;
 
   /// 目标字符偏移（开书恢复 / 跳转落位点；可随复用改写）。
   int targetCharOffset;
@@ -127,6 +133,7 @@ class IncrementalPaginator {
         startIndex: _nextParagraph,
         baseOffset: _baseOffset,
         imageSizes: imageSizes,
+        tables: tables,
       ));
       _baseOffset += raw.length;
       _nextParagraph++;

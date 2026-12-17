@@ -57,6 +57,7 @@ jobs:
           test/epub
           test/tts
           test/stats
+          test/reader/q2_table_grid_test.dart
 
   rust:
     runs-on: ubuntu-latest

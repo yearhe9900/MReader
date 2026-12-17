@@ -95,11 +95,14 @@ class PaginationScheduler {
     required PaginationConfig config,
     int targetCharOffset = 0,
     double headingHeight = 0,
+    Map<int, List<List<String>>>? tables,
     String? prevHref,
     List<String>? prevParagraphs,
+    Map<int, List<List<String>>>? prevTables,
     double prevHeadingHeight = 0,
     String? nextHref,
     List<String>? nextParagraphs,
+    Map<int, List<List<String>>>? nextTables,
     double nextHeadingHeight = 0,
     Duration budget = kFirstPaintBudget,
   }) {
@@ -111,8 +114,8 @@ class PaginationScheduler {
       if (_lastActiveHref != href) _prefetch.clear(); // 换章：旧窗口作废
       _adoptCached(href, hit);
       _registerWindow(
-        prevHref, prevParagraphs, prevHeadingHeight,
-        nextHref, nextParagraphs, nextHeadingHeight,
+        prevHref, prevParagraphs, prevTables, prevHeadingHeight,
+        nextHref, nextParagraphs, nextTables, nextHeadingHeight,
       );
       return true;
     }
@@ -136,6 +139,7 @@ class PaginationScheduler {
           config: config,
           headingHeight: headingHeight,
           imageSizes: imageSizes,
+          tables: tables,
           targetCharOffset: targetCharOffset,
         );
       }
@@ -154,8 +158,8 @@ class PaginationScheduler {
       _active = null;
     }
     _registerWindow(
-      prevHref, prevParagraphs, prevHeadingHeight,
-      nextHref, nextParagraphs, nextHeadingHeight,
+      prevHref, prevParagraphs, prevTables, prevHeadingHeight,
+      nextHref, nextParagraphs, nextTables, nextHeadingHeight,
     );
     return ready;
   }
@@ -177,16 +181,18 @@ class PaginationScheduler {
   void setWindow({
     String? prevHref,
     List<String>? prevParagraphs,
+    Map<int, List<List<String>>>? prevTables,
     double prevHeadingHeight = 0,
     String? nextHref,
     List<String>? nextParagraphs,
+    Map<int, List<List<String>>>? nextTables,
     double nextHeadingHeight = 0,
   }) {
     final PaginationConfig? cfg = _config;
     if (cfg == null) return;
     _registerWindow(
-      prevHref, prevParagraphs, prevHeadingHeight,
-      nextHref, nextParagraphs, nextHeadingHeight,
+      prevHref, prevParagraphs, prevTables, prevHeadingHeight,
+      nextHref, nextParagraphs, nextTables, nextHeadingHeight,
     );
   }
 
@@ -247,16 +253,23 @@ class PaginationScheduler {
   void _registerWindow(
     String? prevHref,
     List<String>? prevParagraphs,
+    Map<int, List<List<String>>>? prevTables,
     double prevHeadingHeight,
     String? nextHref,
     List<String>? nextParagraphs,
+    Map<int, List<List<String>>>? nextTables,
     double nextHeadingHeight,
   ) {
-    _enqueuePrefetch(prevHref, prevParagraphs, prevHeadingHeight);
-    _enqueuePrefetch(nextHref, nextParagraphs, nextHeadingHeight);
+    _enqueuePrefetch(prevHref, prevParagraphs, prevTables, prevHeadingHeight);
+    _enqueuePrefetch(nextHref, nextParagraphs, nextTables, nextHeadingHeight);
   }
 
-  void _enqueuePrefetch(String? href, List<String>? paragraphs, double headingHeight) {
+  void _enqueuePrefetch(
+    String? href,
+    List<String>? paragraphs,
+    Map<int, List<List<String>>>? tables,
+    double headingHeight,
+  ) {
     final PaginationConfig? cfg = _config;
     if (href == null || paragraphs == null || cfg == null) return;
     if (href == activeHref) return; // 不预分页自己
@@ -268,6 +281,7 @@ class PaginationScheduler {
       config: cfg,
       headingHeight: headingHeight,
       imageSizes: imageSizes,
+      tables: tables,
       targetCharOffset: 0,
     ));
   }
